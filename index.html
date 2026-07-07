@@ -1,0 +1,2497 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>《思考，快与慢》知识图谱 — Thinking, Fast and Slow</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+:root {
+  --bg: #0f0f1a;
+  --panel-bg: #151528;
+  --border: rgba(255,255,255,0.08);
+  --text: #e0e0e0;
+  --text-dim: #999;
+  --text-bright: #fff;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  overflow: hidden;
+  height: 100vh;
+}
+
+/* 背景微弱点阵纹理 */
+body::before {
+  content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none;
+  background-image: radial-gradient(circle, rgba(255,255,255,0.03) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+/* ── 悬浮提示 Tooltip ── */
+#graph-tooltip {
+  position: absolute; z-index: 20;
+  pointer-events: none; opacity: 0;
+  background: rgba(20,20,40,0.92); backdrop-filter: blur(10px);
+  border: 1px solid rgba(255,255,255,0.15);
+  border-radius: 8px; padding: 6px 10px;
+  font-size: 0.68rem; color: #eee; white-space: nowrap;
+  transform: translate(-50%, -130%);
+  transition: opacity 0.15s ease;
+}
+#graph-tooltip.show { opacity: 1; }
+#graph-tooltip .tt-en { font-size: 0.6rem; color: #888; margin-top: 1px; }
+
+/* ── 主布局 ── */
+#app {
+  display: flex;
+  width: 100vw;
+  height: 100vh;
+}
+
+#graph-area {
+  flex: 1;
+  position: relative;
+  min-width: 0;
+  transition: flex 0.4s cubic-bezier(0.25, 0.8, 0.25, 1.2);
+}
+
+#graph-area.collapsed {
+  flex: 0.55;
+}
+
+svg { width: 100%; height: 100%; }
+
+/* ── 顶部标题栏 ── */
+#header {
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  padding: 14px 20px;
+  background: linear-gradient(180deg, rgba(15,15,26,0.96) 60%, rgba(15,15,26,0) 100%);
+  z-index: 10;
+  pointer-events: none;
+}
+
+#header h1 {
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #fff;
+}
+
+#header .subtitle {
+  font-size: 0.72rem;
+  color: #8888aa;
+  margin-top: 2px;
+}
+
+/* ── 图例 ── */
+#legend {
+  position: absolute;
+  bottom: 20px; left: 20px;
+  background: rgba(20,20,40,0.85);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 16px;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  max-width: 440px;
+}
+.legend-item {
+  display: flex; align-items: center; gap: 6px; font-size: 0.7rem; color: #ccc;
+  padding: 4px 8px; border-radius: 6px; cursor: pointer;
+  transition: all 0.2s; border: 1px solid transparent;
+}
+.legend-item:hover { background: rgba(255,255,255,0.06); color: #fff; }
+.legend-item.active { background: rgba(255,255,255,0.08); border-color: rgba(255,255,255,0.2); color: #fff; }
+.legend-count { font-size: 0.6rem; color: #666; margin-left: 2px; }
+.legend-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+
+/* ── 搜索框 + 下拉 ── */
+#search-box {
+  position: absolute;
+  top: 80px; right: 16px;
+  z-index: 10;
+}
+#search-input {
+  background: rgba(20,20,40,0.85);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 8px;
+  padding: 7px 12px;
+  color: #e0e0e0;
+  font-size: 0.8rem;
+  width: 220px;
+  outline: none;
+  transition: border-color 0.3s;
+}
+#search-input:focus { border-color: rgba(100,140,255,0.5); }
+#search-input::placeholder { color: #666; }
+
+#search-dropdown {
+  position: absolute; top: 100%; left: 0; right: 0;
+  background: rgba(20,20,40,0.95);
+  backdrop-filter: blur(16px);
+  border: 1px solid rgba(255,255,255,0.1);
+  border-radius: 0 0 8px 8px;
+  max-height: 0; overflow: hidden;
+  transition: max-height 0.25s ease, border-color 0.25s;
+}
+#search-dropdown.open { max-height: 260px; border-top: none; overflow-y: auto; }
+#search-dropdown::-webkit-scrollbar { width: 4px; }
+#search-dropdown::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 2px; }
+
+.search-drop-item {
+  padding: 8px 12px; font-size: 0.72rem; color: #bbb; cursor: pointer;
+  display: flex; align-items: center; gap: 8px;
+  transition: background 0.15s; border-bottom: 1px solid rgba(255,255,255,0.03);
+}
+.search-drop-item:hover, .search-drop-item.focus { background: rgba(255,255,255,0.06); color: #fff; }
+.search-drop-item .sd-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+.search-drop-item .sd-cat { font-size: 0.58rem; color: #666; margin-left: auto; }
+
+/* ── 重置按钮 ── */
+#reset-btn {
+  position: absolute; top: 14px; right: 16px; z-index: 10;
+  width: 34px; height: 34px; border-radius: 50%;
+  border: 1px solid rgba(255,255,255,0.1);
+  background: rgba(20,20,40,0.7); backdrop-filter: blur(8px);
+  color: #888; font-size: 1rem; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  transition: all 0.2s;
+}
+#reset-btn:hover { background: rgba(255,255,255,0.1); color: #fff; border-color: rgba(255,255,255,0.2); }
+
+/* ── 加载动画 ── */
+#loading-overlay {
+  position: absolute; inset: 0; z-index: 100;
+  background: var(--bg);
+  display: flex; align-items: center; justify-content: center;
+  transition: opacity 0.5s ease; pointer-events: all;
+}
+#loading-overlay.hidden { opacity: 0; pointer-events: none; }
+.loading-pulse {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: #648cff; animation: pulse 1.2s ease-in-out infinite;
+}
+@keyframes pulse {
+  0%, 100% { transform: scale(1); opacity: 0.4; }
+  50% { transform: scale(2.5); opacity: 1; }
+}
+
+/* 节点入场动画 */
+.node { opacity: 0; }
+.node.visible { opacity: 1; transition: opacity 0.4s ease; }
+
+/* ── 全局答题得分 ── */
+#global-score {
+  position: absolute; bottom: 60px; left: 20px; z-index: 10;
+  background: rgba(20,20,40,0.85); backdrop-filter: blur(12px);
+  border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 12px; padding: 10px 16px;
+  display: flex; align-items: center; gap: 12px;
+  font-size: 0.72rem; color: #ccc;
+  opacity: 0; transform: translateY(8px);
+  transition: all 0.35s ease;
+}
+#global-score.visible { opacity: 1; transform: translateY(0); }
+#global-score .gs-ring {
+  width: 36px; height: 36px; border-radius: 50%; position: relative;
+  display: flex; align-items: center; justify-content: center;
+}
+#global-score .gs-ring svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+#global-score .gs-ring .gs-inner {
+  font-size: 0.7rem; font-weight: 700; color: #fff;
+}
+#global-score .gs-info { line-height: 1.4; }
+#global-score .gs-info .gs-label { font-size: 0.6rem; color: #777; }
+#global-score .gs-info .gs-detail { font-size: 0.68rem; }
+
+/* ── 庆祝脉冲 ── */
+@keyframes celebratePulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(78,205,196,0.4); }
+  50% { box-shadow: 0 0 0 12px rgba(78,205,196,0); }
+}
+.panel-celebrate {
+  animation: celebratePulse 0.6s ease-out 3;
+}
+
+/* ── 分类掌握度指示 ── */
+.legend-mastery {
+  width: 4px; height: 4px; border-radius: 50%;
+  display: inline-block; margin-left: 2px;
+  transition: all 0.3s;
+}
+
+/* ── 操作提示 ── */
+#hint {
+  position: absolute;
+  bottom: 20px; right: 20px;
+  font-size: 0.65rem;
+  color: #555;
+  z-index: 10;
+  text-align: right;
+  line-height: 1.8;
+}
+#hint kbd {
+  display: inline-block; font-size: 0.6rem; padding: 1px 5px;
+  border-radius: 3px; background: rgba(255,255,255,0.06);
+  border: 1px solid rgba(255,255,255,0.1);
+  font-family: inherit; color: #777;
+}
+
+/* ── SVG 元素 ── */
+.node-label {
+  font-size: 10px;
+  pointer-events: none;
+  text-anchor: middle;
+  fill: #ccc;
+  text-shadow: 0 1px 3px rgba(0,0,0,0.7);
+}
+.node-label.hl { fill: #fff; font-weight: 600; }
+.link {
+  stroke-opacity: 0.22;
+  stroke: #555;
+  transition: stroke-opacity 0.35s, stroke 0.35s, stroke-width 0.35s;
+}
+.link.hl { stroke-opacity: 0.7; }
+
+/* ═══════════════════════════════════════════
+   右侧详情面板
+   ═══════════════════════════════════════════ */
+#detail-panel {
+  width: 0;
+  overflow: hidden;
+  background: var(--panel-bg);
+  border-left: 1px solid var(--border);
+  transition: width 0.4s cubic-bezier(0.25, 0.8, 0.25, 1.2);
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
+#detail-panel.open {
+  width: 460px;
+}
+
+#panel-inner {
+  width: 460px;
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 24px;
+  opacity: 0;
+  transition: opacity 0.25s ease 0.15s;
+}
+
+#detail-panel.open #panel-inner {
+  opacity: 1;
+}
+
+/* 面板滚动条 */
+#panel-inner::-webkit-scrollbar { width: 5px; }
+#panel-inner::-webkit-scrollbar-track { background: transparent; }
+#panel-inner::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 3px; }
+
+/* 关闭按钮 */
+#panel-close {
+  position: absolute;
+  top: 16px; right: 16px;
+  width: 32px; height: 32px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: rgba(255,255,255,0.05);
+  color: #999;
+  font-size: 1rem;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 5;
+  transition: all 0.2s;
+}
+#panel-close:hover { background: rgba(255,255,255,0.12); color: #fff; }
+
+/* 面板内容 */
+.panel-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.panel-icon {
+  width: 44px; height: 44px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.3rem;
+  flex-shrink: 0;
+}
+.panel-title-block h2 {
+  font-size: 1.2rem;
+  color: #fff;
+  line-height: 1.3;
+}
+.panel-title-block .en {
+  font-size: 0.7rem;
+  color: #777;
+  margin-top: 2px;
+}
+.panel-cat-tag {
+  display: inline-block;
+  font-size: 0.65rem;
+  padding: 3px 10px;
+  border-radius: 10px;
+  margin: 10px 0 14px;
+}
+
+/* 内容区段 */
+.panel-section {
+  margin-bottom: 20px;
+}
+.panel-section h3 {
+  font-size: 0.82rem;
+  color: #fff;
+  margin-bottom: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(255,255,255,0.06);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.panel-section h3 .icon { font-size: 1rem; }
+
+.panel-section .desc-text {
+  font-size: 0.78rem;
+  color: #bbb;
+  line-height: 1.7;
+}
+
+/* 实验卡片 */
+.exp-card {
+  background: rgba(255,255,255,0.03);
+  border: 1px solid rgba(255,255,255,0.06);
+  border-radius: 8px;
+  padding: 12px;
+  margin-bottom: 10px;
+}
+.exp-card .exp-title {
+  font-size: 0.75rem;
+  color: #ddd;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.exp-card .exp-body {
+  font-size: 0.72rem;
+  color: #aaa;
+  line-height: 1.6;
+}
+
+/* 例子列表 */
+.example-list { list-style: none; }
+.example-list li {
+  font-size: 0.73rem;
+  color: #bbb;
+  line-height: 1.65;
+  padding: 6px 0;
+  border-bottom: 1px solid rgba(255,255,255,0.03);
+  display: flex;
+  gap: 8px;
+}
+.example-list li .dot {
+  color: #888;
+  flex-shrink: 0;
+}
+
+/* 关联标签 */
+.related-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.related-tag {
+  font-size: 0.68rem;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: rgba(255,255,255,0.05);
+  border: 1px solid rgba(255,255,255,0.08);
+  color: #bbb;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.related-tag:hover {
+  background: rgba(255,255,255,0.1);
+  color: #fff;
+  border-color: rgba(255,255,255,0.2);
+}
+
+/* 实践提示 */
+.practice-tip {
+  background: rgba(255,255,255,0.04);
+  border-left: 2px solid rgba(255,255,255,0.2);
+  padding: 10px 12px;
+  border-radius: 0 6px 6px 0;
+  margin-top: 8px;
+}
+.practice-tip .tip-label {
+  font-size: 0.65rem;
+  color: #888;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: 4px;
+}
+.practice-tip .tip-text {
+  font-size: 0.73rem;
+  color: #ccc;
+  line-height: 1.6;
+}
+
+/* 空状态 */
+#panel-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  color: #555;
+  text-align: center;
+  padding: 40px;
+}
+#panel-empty .empty-icon { font-size: 3rem; margin-bottom: 16px; opacity: 0.5; }
+#panel-empty .empty-text { font-size: 0.8rem; line-height: 1.8; }
+
+/* ── 练习题区域 ── */
+.quiz-block {
+  margin-bottom: 20px;
+}
+.quiz-question {
+  background: rgba(255,255,255,0.03);
+  border: 1px solid rgba(255,255,255,0.07);
+  border-radius: 10px;
+  padding: 14px;
+  margin-bottom: 10px;
+}
+.quiz-q-header {
+  display: flex; align-items: center; gap: 6px; margin-bottom: 10px;
+}
+.quiz-q-type {
+  font-size: 0.58rem; padding: 2px 6px; border-radius: 4px;
+  background: rgba(100,140,255,0.1); color: #648cff;
+}
+.quiz-q-text {
+  font-size: 0.76rem; color: #ddd; line-height: 1.6; margin-bottom: 10px;
+}
+.quiz-options { display: flex; flex-direction: column; gap: 5px; }
+.quiz-opt {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 10px; border-radius: 7px;
+  border: 1px solid rgba(255,255,255,0.06);
+  cursor: pointer; font-size: 0.71rem; color: #bbb;
+  transition: all 0.15s; background: rgba(255,255,255,0.01);
+}
+.quiz-opt:hover { background: rgba(255,255,255,0.05); border-color: rgba(255,255,255,0.14); }
+.quiz-opt.selected { border-color: #648cff; background: rgba(100,140,255,0.08); }
+.quiz-opt.correct { border-color: #4ecdc4; background: rgba(78,205,196,0.1); }
+.quiz-opt.wrong   { border-color: #ff6b6b; background: rgba(255,107,107,0.1); }
+.quiz-opt.locked  { pointer-events: none; }
+.quiz-opt .qz-letter {
+  width: 20px; height: 20px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 0.65rem; font-weight: 700; flex-shrink: 0;
+  background: rgba(255,255,255,0.08); color: #999;
+}
+.quiz-opt.selected .qz-letter { background: #648cff; color: #fff; }
+.quiz-opt.correct .qz-letter  { background: #4ecdc4; color: #000; }
+.quiz-opt.wrong .qz-letter    { background: #ff6b6b; color: #fff; }
+.quiz-tf-row { display: flex; gap: 8px; }
+.quiz-tf-btn {
+  flex: 1; padding: 9px; border-radius: 7px; text-align: center; font-size: 0.73rem;
+  border: 1px solid rgba(255,255,255,0.08); cursor: pointer; color: #bbb;
+  background: rgba(255,255,255,0.02); transition: all 0.15s;
+}
+.quiz-tf-btn:hover { background: rgba(255,255,255,0.06); }
+.quiz-tf-btn.selected { border-color: #648cff; background: rgba(100,140,255,0.1); }
+.quiz-tf-btn.correct  { border-color: #4ecdc4; background: rgba(78,205,196,0.12); }
+.quiz-tf-btn.wrong    { border-color: #ff6b6b; background: rgba(255,107,107,0.12); }
+.quiz-tf-btn.locked   { pointer-events: none; }
+.quiz-feedback {
+  margin-top: 8px; padding: 8px 10px; border-radius: 7px;
+  font-size: 0.7rem; line-height: 1.5; display: none;
+}
+.quiz-feedback.show { display: block; }
+.quiz-feedback.correct { background: rgba(78,205,196,0.06); color: #4ecdc4; border: 1px solid rgba(78,205,196,0.15); }
+.quiz-feedback.wrong   { background: rgba(255,107,107,0.06); color: #ff6b6b; border: 1px solid rgba(255,107,107,0.15); }
+.quiz-feedback .qz-fb-label { font-weight: 700; margin-bottom: 2px; }
+.quiz-submit {
+  margin-top: 8px; padding: 6px 16px; border-radius: 6px; border: none;
+  font-size: 0.68rem; cursor: pointer; font-weight: 600;
+  background: rgba(100,140,255,0.15); color: #648cff;
+  transition: all 0.15s;
+}
+.quiz-submit:hover { background: rgba(100,140,255,0.25); }
+.quiz-submit:disabled { opacity: 0.3; cursor: not-allowed; }
+.quiz-submit.done { background: rgba(255,255,255,0.04); color: #555; }
+.quiz-score-bar {
+  display: flex; align-items: center; gap: 8px; margin-bottom: 12px;
+  padding: 8px 12px; background: rgba(255,255,255,0.02); border-radius: 8px;
+}
+.quiz-score-bar .qs-label { font-size: 0.68rem; color: #888; }
+.quiz-score-bar .qs-fill-wrap {
+  flex: 1; height: 4px; background: rgba(255,255,255,0.06); border-radius: 2px; overflow: hidden;
+}
+.quiz-score-bar .qs-fill { height: 100%; border-radius: 2px; transition: width 0.4s; }
+.quiz-score-bar .qs-num { font-size: 0.68rem; font-weight: 700; min-width: 36px; text-align: right; }
+
+/* 响应式 */
+@media (max-width: 900px) {
+  #detail-panel.open { width: 360px; }
+  #panel-inner { width: 360px; padding: 16px; }
+  #legend { max-width: 300px; gap: 6px 10px; padding: 8px 12px; }
+}
+@media (max-width: 600px) {
+  #detail-panel.open {
+    width: 100vw;
+    position: absolute;
+    right: 0; top: 0; bottom: 0;
+    z-index: 50;
+  }
+  #panel-inner { width: 100vw; }
+  #graph-area.collapsed { flex: 1; }
+}
+</style>
+</head>
+<body>
+
+<div id="app">
+  <!-- ═══ 图谱区域 ═══ -->
+  <div id="graph-area">
+    <div id="loading-overlay"><div class="loading-pulse"></div></div>
+    <div id="header">
+      <h1>《思考，快与慢》知识图谱</h1>
+      <div class="subtitle">Thinking, Fast and Slow — Daniel Kahneman (2011)</div>
+    </div>
+    <button id="reset-btn" title="重置视图 (R键)">⟳</button>
+    <div id="search-box">
+      <input type="text" id="search-input" placeholder="🔍 搜索概念..." autocomplete="off">
+      <div id="search-dropdown"></div>
+    </div>
+    <div id="legend">
+      <div class="legend-item" data-cat="双系统"><span class="legend-dot" style="background:#FF6B6B"></span>双系统<span class="legend-count"></span></div>
+      <div class="legend-item" data-cat="启发式"><span class="legend-dot" style="background:#4ECDC4"></span>启发式<span class="legend-count"></span></div>
+      <div class="legend-item" data-cat="认知偏误"><span class="legend-dot" style="background:#45B7D1"></span>认知偏误<span class="legend-count"></span></div>
+      <div class="legend-item" data-cat="前景理论"><span class="legend-dot" style="background:#96CEB4"></span>前景理论<span class="legend-count"></span></div>
+      <div class="legend-item" data-cat="两个自我"><span class="legend-dot" style="background:#FFEAA7"></span>两个自我<span class="legend-count"></span></div>
+      <div class="legend-item" data-cat="核心概念"><span class="legend-dot" style="background:#DDA0DD"></span>核心概念<span class="legend-count"></span></div>
+      <div class="legend-item" data-cat="应用"><span class="legend-dot" style="background:#FF8C69"></span>应用<span class="legend-count"></span></div>
+    </div>
+    <div id="hint">🖱 拖拽 · 滚轮缩放 · 点击展开<br><kbd>Esc</kbd> 取消 · <kbd>R</kbd> 重置 · <kbd>Enter</kbd> 切换结果<br>点击图例高亮同类</div>
+    <div id="global-score">
+      <div class="gs-ring">
+        <svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="15.5" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="2.5"/><circle id="gs-progress" cx="18" cy="18" r="15.5" fill="none" stroke="#4ecdc4" stroke-width="2.5" stroke-dasharray="0 100" stroke-linecap="round"/></svg>
+        <span class="gs-inner" id="gs-pct">0%</span>
+      </div>
+      <div class="gs-info">
+        <div class="gs-label">全局练习</div>
+        <div class="gs-detail"><span id="gs-correct">0</span> / <span id="gs-total">0</span> 题正确</div>
+      </div>
+    </div>
+    <div id="graph-tooltip"><span class="tt-name"></span><div class="tt-en"></div></div>
+  </div>
+
+  <!-- ═══ 详情面板 ═══ -->
+  <div id="detail-panel">
+    <button id="panel-close" title="关闭 (Esc)">✕</button>
+    <div id="panel-inner">
+      <div id="panel-empty">
+        <div class="empty-icon">📖</div>
+        <div class="empty-text">
+          点击图谱中的<strong>任意节点</strong><br>
+          查看详细解释、经典实验<br>与生活实例
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://d3js.org/d3.v7.min.js"></script>
+<script>window.d3||document.write('<script src="https://cdn.jsdelivr.net/npm/d3@7"><\/script>')</script>
+<script>
+// ╔══════════════════════════════════════════════════════════════╗
+// ║  数据：40 个节点，含详细案例与实验                          ║
+// ╚══════════════════════════════════════════════════════════════╝
+
+// D3 可用性检查
+if (typeof d3 === "undefined") {
+  document.getElementById("loading-overlay").innerHTML =
+    '<div style="text-align:center;color:#ff6b6b;font-size:0.9rem;line-height:1.8">⚠️ D3.js 加载失败<br><span style="font-size:0.7rem;color:#888">请检查网络连接后刷新页面</span></div>';
+  throw new Error("D3.js 未加载，请检查网络");
+}
+
+// ⚠️ 重要：以下常量必须在所有 D3 渲染代码之前声明（避免 const TDZ 导致 ReferenceError）
+const MAJOR_NODES = ["system1","system2","prospect","dual-process"];
+function isMajor(id) { return MAJOR_NODES.includes(id); }
+
+const categories = {
+  "双系统":   { color: "#FF6B6B", en: "Two Systems",       icon: "🧠" },
+  "启发式":   { color: "#4ECDC4", en: "Heuristics",         icon: "⚡" },
+  "认知偏误": { color: "#45B7D1", en: "Cognitive Biases",   icon: "⚠️" },
+  "前景理论": { color: "#96CEB4", en: "Prospect Theory",    icon: "📈" },
+  "两个自我": { color: "#FFEAA7", en: "Two Selves",         icon: "🪞" },
+  "核心概念": { color: "#DDA0DD", en: "Core Concepts",      icon: "💡" },
+  "应用":     { color: "#FF8C69", en: "Applications",       icon: "🔧" }
+};
+
+function makeNode(id, name, en, cat, desc, experiments, examples, implications, quiz) {
+  return { id, name, en, cat, desc: desc || "", experiments: experiments || [], examples: examples || [], implications: implications || "", quiz: quiz || [] };
+}
+// quiz: [{ type:"choice"|"truefalse", q:"问题", opts:["A","B","C","D"], ans:0, exp:"解释" }]
+//   type=choice → opts是选项数组, ans是正确索引
+//   type=truefalse → opts省略, ans:0=正确, 1=错误
+
+// experiments: [{ title, body }]
+// examples: ["例1", "例2", ...]
+// implications: 实践启示文本
+
+const nodes = [
+
+  // ━━━━ 双系统 ━━━━
+  makeNode("system1", "系统 1", "System 1", "双系统",
+    "快速、自动、无意识的思考模式。处理约 96% 的日常决策，直觉驱动，时刻在线，毫不费力。",
+    [
+      { title:"斯特鲁普效应 (Stroop Effect)",
+        body:"呈现用彩色墨水写的颜色词，如用<strong>红色</strong>墨水写「蓝」字。被试需要说出墨水的颜色而非读字。系统1自动读取字义，与墨水颜色冲突时反应显著变慢——证明自动处理与受控处理的冲突。" },
+      { title:"表情识别实验",
+        body:"给人看愤怒或恐惧面孔的照片，即使只闪现 <strong>1/25 秒</strong>，被试的杏仁核也会激活。系统1在意识不到的情况下已完成情绪判断。" }
+    ],
+    [
+      "看到 🐍 图片瞬间心跳加速——还没「想」就已经怕了。",
+      "开车时能一边聊天一边自动保持车道，直到突发情况系统2才介入。",
+      "听到母语时无法「不理解」——语义自动涌入脑海。",
+      "判断一个人的可信度，往往在见面的 <strong>0.1 秒内</strong> 就完成了。"
+    ],
+    "系统1不是敌人——它是高效生存工具。关键是识别哪些场景需要刻意启动系统2：重大财务决策、重要谈判、复杂推理时，给自己一个「暂停-思考」的缓冲。"
+  ),
+
+  makeNode("system2", "系统 2", "System 2", "双系统",
+    "缓慢、刻意、需要努力的思考模式。处理复杂推理、计算和自我控制，占约 4% 的决策，容易疲劳且一次只能专注一件事。",
+    [
+      { title:"瞳孔扩张实验",
+        body:"卡尼曼让被试做心算（如 +1 递增数字串）。随着难度增加，被试的<strong>瞳孔明显扩张</strong>，心率加快——系统2消耗真实的生理能量。一旦任务结束，瞳孔立即缩小。" },
+      { title:"「猩猩实验」— 选择性注意",
+        body:"让被试数篮球传球次数，一个穿猩猩服的人从屏幕中间走过。约 <strong>50% 的人完全没看到</strong>猩猩。系统2全神贯注于数球时，对显而易见的事物也会视而不见。" },
+      { title:"自我损耗 (Ego Depletion)",
+        body:"被试先做需要自我控制的任务（如忍住不吃面前的饼干），之后在解难题时<strong>更快放弃</strong>。系统2的意志力像肌肉，用多了会疲劳。" }
+    ],
+    [
+      "计算 17×24 时，你会停下脚步、瞳孔放大、忽略周围声音。",
+      "填写复杂的税表后，更容易对家人发脾气——自我控制已耗尽。",
+      "同时处理两件需要系统2的事（如边开车边算账）几乎不可能。",
+      "饥饿时更难做出理性决策——葡萄糖是系统2的燃料（法官在饭前更可能拒绝假释）。"
+    ],
+    "保护你的系统2：重要决策安排在精力充沛时（上午）；避免决策疲劳（乔布斯穿同样的衣服就是为了省决策能量）；一次只做一件需要深度思考的事。"
+  ),
+
+  makeNode("dual-process", "双过程理论", "Dual-Process Theory", "双系统",
+    "卡尼曼的核心框架：人类认知由两个相互作用的系统构成。系统1快速直觉，系统2缓慢分析。两个系统不是大脑中的实体区域，而是有用的隐喻。",
+    [
+      { title:"球棒与球问题 (CRT 测验)",
+        body:"「球棒和球共 1.10 元，球棒比球贵 1.00 元，球多少钱？」大多数人脱口而出<strong>「0.10 元」</strong>——系统1的直觉答案。正确答案是 0.05 元，只有启动系统2的人才能算对。MIT 学生中也只有约 50% 答对。" }
+    ],
+    [
+      "系统1 就像自动驾驶仪，系统2 是手动驾驶——大部分时间用自动，遇到复杂路况切手动。",
+      "面试中面试官的系统1在前10秒形成印象，系统2接下来只是为这个印象找证据。",
+      "直觉（系统1）告诉你这个人不可信，但你说不清为什么——系统1捕捉了系统2忽略的微表情。"
+    ],
+    "理解双系统不是为了消灭系统1，而是认识其局限。当后果严重时（医疗、法律、重大投资），建立「核查清单」强制系统2介入。" ),
+
+  // ━━━━ 启发式 ━━━━
+  makeNode("availability", "可得性启发", "Availability Heuristic", "启发式",
+    "越容易想到的例子，越会被高估其发生概率。大脑用「回忆的容易程度」替代「统计概率」作为判断依据。",
+    [
+      { title:"字母频率实验",
+        body:"卡尼曼 & 特沃斯基问被试：英文单词中，以 K 开头的多还是 K 在第三位的多？大多数人回答<strong>以 K 开头更多</strong>，因为更容易想到。实际上 K 在第三位的单词数量是以 K 开头的 <strong>2-3 倍</strong>。" },
+      { title:"夫妻评估家务贡献",
+        body:"让夫妻分别估计自己做的家务比例，两人的估计之和平均为 <strong>139%</strong>——每个人更容易想起自己做的家务，由此高估自己的贡献。" }
+    ],
+    [
+      "空难新闻后，买航空保险的人激增——虽然实际空难概率没有任何变化。",
+      "刚读完鲨鱼袭击报道的人，在海滩上觉得每个浪花都像鱼鳍。",
+      "CEO 高估本行业成功案例的概率，因为媒体大量报道成功者而非失败者（幸存者偏差）。",
+      "医生刚见过某种罕见病后，更容易诊断下一个病人也得此病。"
+    ],
+    "用数据而非记忆做判断。问自己：我是不是因为最近看过相关报道才觉得这事更可能发生？主动查阅基础概率，不要依赖印象。" ),
+
+  makeNode("anchoring", "锚定效应", "Anchoring", "启发式",
+    "最先接触的数字或信息成为「锚点」，后续判断会过度依赖这个锚点，即使锚点明显是随机的。",
+    [
+      { title:"联合国百分比实验",
+        body:"卡尼曼让被试转一个幸运转盘（固定停在 10 或 65），然后问「非洲国家在联合国的比例是高于还是低于这个数字？你的估计是多少？」看到 10 的人平均估计 <strong>25%</strong>，看到 65 的人平均估计 <strong>45%</strong>。一个完全随机的锚点显著改变了估计值。" },
+      { title:"法官判刑实验",
+        body:"德国法官（平均 15 年经验）读同一案件，但检察官建议刑期分别为 3 个月或 9 个月。建议 3 个月的法官平均判 <strong>5.3 个月</strong>，建议 9 个月的判 <strong>7.8 个月</strong>——即使掷骰子决定的锚点也有效果。" }
+    ],
+    [
+      "商店标「原价 999，现价 399」——999 就是锚点，让你觉得 399 超值。",
+      "谈判时先开价的一方设定锚点，后续还价都围绕它。房产中介深谙此道。",
+      "餐厅菜单上最贵的 888 元牛排可能不是为了卖，而是让 288 元的牛排看起来「合理」。",
+      "年终自评时，老板先说了个数字范围，你的期望就不自觉地被锚定了。"
+    ],
+    "谈判中要主动设定锚点而非被动接受。面对对方的锚点时，刻意寻找反方向信息来「松开」锚定。一个实用的技巧：先想好如果对方开价减半/加倍，你会如何回应。" ),
+
+  makeNode("represent", "代表性启发", "Representativeness", "启发式",
+    "根据事物与典型原型的相似度做判断，系统性地忽略统计基础概率。",
+    [
+      { title:"琳达问题 (Linda Problem)",
+        body:"琳达 31 岁，单身，直言不讳，非常聪明。大学主修哲学，关注歧视和社会正义，参加过反核游行。以下哪个更可能？(A) 琳达是银行出纳  (B) 琳达是银行出纳<strong>且</strong>活跃于女权运动。<strong>85% 的人选 B</strong>——但 B 是 A 的子集，概率上不可能更高。代表性压倒了逻辑。" },
+      { title:"图书管理员 vs 卡车司机",
+        body:"描述一个安静、整洁、爱读书的人，问他是图书管理员还是卡车司机？大多数人选图书管理员。但美国卡车司机人数是图书管理员的<strong>10 倍以上</strong>——忽视基础比率是代表性启发的典型症状。" }
+    ],
+    [
+      "看到穿西装的人就假设他是高管而非快递员——尽管快递员数量远多于高管。",
+      "看到一家快速增长的公司就判断它会持续成功，忽略了大多数高增长公司会回归均值。",
+      "面试中对某个候选人的刻板印象：「他看起来就像个工程师」——用外表替代了能力评估。",
+      "股市中，过去涨得好的股票被过度追捧——代表性让投资者用历史表现预测未来。"
+    ],
+    "每当用「像不像」来判断概率时，停下来问：基础比率是多少？在判断之前先查统计数据。对于重要决策，用贝叶斯思维——先看先验概率，再根据新证据调整。" ),
+
+  makeNode("affect", "情感启发", "Affect Heuristic", "启发式",
+    "由喜欢/厌恶的情感直接驱动判断。对某事感觉好 → 判断为低风险高收益，感觉差 → 判断为高风险低收益。",
+    [
+      { title:"风险-收益感知实验",
+        body:"Slovic 团队让被试对不同技术（核电、农药等）评估风险与收益。发现：如果被试<strong>喜欢</strong>某项技术，他们会同时判断「风险低、收益高」；如果<strong>不喜欢</strong>，则判断「风险高、收益低」。但在真实世界中，高风险与高收益往往是正相关的。" },
+      { title:"核废料 vs 日光浴",
+        body:"公众认为核废料是极高风险，日光浴是低风险。实际上日光浴导致的皮肤癌死亡人数<strong>远超</strong>核废料事故致死人数。情感（对核能的恐惧 vs 对阳光的喜爱）完全扭曲了风险感知。" }
+    ],
+    [
+      "股票名称顺口、听起来「性感」的公司 IPO 首日表现更好——投资者喜欢的就认为值得投资。",
+      "包装精美、广告温暖的品牌被认为产品更优质，即使盲测中表现平庸。",
+      "喜欢一个候选人→他的政策看起来也更明智；反感一个候选人→他的政策看起来就很蠢。",
+      "对「天然」、「有机」标签的情感偏好让我们忽略其实际健康效果可能微乎其微。"
+    ],
+    "在评估风险和利益时，有意识地将两者分开。问自己：「如果我不喜欢这个东西，我的判断会不同吗？」使用打分表而非凭感觉做决策。" ),
+
+  makeNode("substitution", "替代启发", "Attribute Substitution", "启发式",
+    "面对复杂难题时，系统1 悄悄用一个相关的简单问题替代，然后回答简单问题——而你甚至没察觉偷换了问题。",
+    [
+      { title:"目标问题 vs 启发式问题",
+        body:"卡尼曼指出：当被问「这位候选人未来表现如何？」时，系统1 悄悄替换为<strong>「这位候选人在面试中给我的感觉好吗？」</strong>。应当评估能力，实际评估的是喜欢程度。" },
+      { title:"日期约会实验",
+        body:"大学生被问「你上周约会有几次？」以及「你对生活满意吗？」当先问约会次数时，两个答案相关度 r=0；当先问满意度再问约会时，相关度飙升。系统1 面对「幸福吗？」自动替换为<strong>「我现在心情如何？」</strong>。" }
+    ],
+    [
+      "「我该投资哪只基金？」→ 被替换为「哪只基金最近涨得多？」",
+      "「这个手术值得做吗？」→ 被替换为「我对这个医生印象好吗？」",
+      "「这份工作对我职业发展好吗？」→ 被替换为「工资比现在高多少？」",
+      "「这个人是否胜任？」→ 被替换为「这个人说话是否自信？」——自信与能力并不等同。"
+    ],
+    "识别替代：每当做重要判断时，问自己「我真正应该回答的问题是什么？」和「我实际上在回答什么问题？」这两个问题是否一致。如果被偷换了，把原问题写下来重新思考。" ),
+
+  // ━━━━ 认知偏误 ━━━━
+  makeNode("confirmation", "确认偏误", "Confirmation Bias", "认知偏误",
+    "倾向于寻找、注意和记忆支持已有信念的信息，忽略或低估反面证据。系统2常常只是为系统1已下的结论寻找理由。",
+    [
+      { title:"2-4-6 规则发现实验 (Wason)",
+        body:"实验者给出数列「2-4-6」，告诉被试这符合某条规则，要求他们提出更多数列来测试规则。被试倾向于只提<strong>确认性</strong>的数列（如 8-10-12），而非证伪性的（如 1-3-5）。大多数人在错误的规则（如「递增2」而非真正规则「任意递增数列」）上过度自信。" },
+      { title:"死刑支持/反对者实验",
+        body:"分别给死刑支持者和反对者看两篇研究——一篇支持死刑有威慑效果，一篇反对。结果：双方都认为<strong>支持己方立场的文章更令人信服</strong>，且阅读后双方的立场<strong>更加极化</strong>而非靠拢。" }
+    ],
+    [
+      "买了某品牌手机后，你会主动关注它的好评，忽略差评。",
+      "管理者一旦决定推进某项目，会选择性关注成功的迹象而忽视风险信号。",
+      "恋爱初期只看到对方的优点——确认偏误让「情人眼里出西施」。",
+      "政治立场上，人们只关注与自己观点一致的媒体，形成信息茧房。"
+    ],
+    "主动寻找反面证据：问自己「如果我错了，是什么原因？」在做重要决策前，扮演魔鬼代言人。在团队中指定一位「挑战者」角色，专门找漏洞。用「事前验尸」技术对抗确认偏误。" ),
+
+  makeNode("overconfidence", "过度自信", "Overconfidence", "认知偏误",
+    "对自己判断的准确度过度自信。多数人认为自己比平均水平更聪明、更公正、驾驶技术更好——这在统计上不可能。",
+    [
+      { title:"专家预测准确率研究",
+        body:"卡尼曼收集了多年政治和经济专家的预测，发现专家的预测准确率<strong>不优于</strong>简单统计模型，甚至不如随机猜测。但专家对自己预测的自信程度极高。「知道得越多→构建的故事越连贯→越自信→准确率没提高」。" },
+      { title:"创业成功预期调查",
+        body:"调查美国小企业主，81% 认为自己的企业有 ≥70% 的成功概率，但实际上小企业 5 年存活率约<strong>35%</strong>。同批企业主被问「同类企业的成功率？」时回答接近 35%——对别人理性，对自己乐观。" }
+    ],
+    [
+      "90% 的司机认为自己的驾驶技术「高于平均水平」——数学上最多 50%。",
+      "写论文时预计 3 天完成，实际花了 2 周——低估困难、高估效率。",
+      "股市中过度交易的人，对自己的选股能力过度自信，交易越频繁收益越低。",
+      "会议中每个人都觉得自己贡献最大——可得性偏误加过度自信。"
+    ],
+    "记录预测并定期复盘：写下你的预测和信心水平，事后对比实际结果。使用外部视角而非内部视角——参考类似项目/案例的基础比率。在估计时间和预算时，取最佳估计再乘以 1.5-2。" ),
+
+  makeNode("hindsight", "后见之明", "Hindsight Bias", "认知偏误",
+    "事情发生后觉得「我早就知道会这样」——结果已知后，大脑自动重写记忆，让过去看起来比实际上更可预测。",
+    [
+      { title:"尼克松访华实验",
+        body:"Fischhoff 让被试在尼克松访华前估计各种结果（如中美建交、失败等）的概率。事件发生后，让同一批人回忆当初的估计。人们<strong>系统性地修改了记忆</strong>，把实际发生的结果的回忆概率调高，未发生的调低——事后觉得一切都很明显。" },
+      { title:"陪审团模拟实验",
+        body:"模拟陪审员被告知一场事故的结果（如桥梁坍塌），然后让他们判断施工方是否应预见到风险。「知道结果」的陪审员认为事故<strong>「显而易见」</strong>，而不知道结果的对照组则认为风险很小。知道结果让人无法「不知道」。" }
+    ],
+    [
+      "金融危机后，所有人都说「泡沫这么明显为什么没人看到？」——但危机前几乎没人准确预测。",
+      "比赛输了后，球迷说「我早就觉得这阵容不行」——赛前他可是信心满满。",
+      "公司失败后，复盘时说「当初这个决策结果很明显」——忽视了当时的信息是不完整的。",
+      "恋爱分手后，「我早就知道他/她不合适」——实际上当初你有多爱，现在就多后悔。"
+    ],
+    "在决策时做好记录——写下当时的推理和依据，而不是仅凭事后记忆判断。复盘时区分「当时知道什么」和「现在知道什么」。对「马后炮」保持警觉，它会阻碍真正的学习。" ),
+
+  makeNode("optimism", "乐观偏误", "Optimism Bias", "认知偏误",
+    "高估好结果、低估坏结果发生的概率。大多数人认为自己的婚姻、事业、健康会比平均水平更好——统计上这不可能。",
+    [
+      { title:"离婚概率估计",
+        body:"调查新婚夫妇对离婚概率的估计。美国的客观离婚率约 50%，但<strong>0% 的新婚夫妇</strong>认为自己会离婚。即使告知客观数据后，他们仍然坚信自己不在此列——乐观偏误极为顽固。" },
+      { title:"规划谬误的系统研究",
+        body:"牛津大学研究全球大型基建项目：铁路、桥梁、体育场馆。平均<strong>超预算 45%</strong>，同时客流量/使用量<strong>低于预测 39%</strong>。每个项目的规划者都认为自己会是例外。" }
+    ],
+    [
+      "每个人买彩票时都觉得「万一中了呢」——不会中的那 99.9999% 是别人。",
+      "开始减肥时觉得「这次一定能坚持」——忽视了以往 90% 的减肥计划都失败了。",
+      "新建一条地铁线，规划报告预测 3 年完工——实际通车平均是 6-8 年。",
+      "创业者相信自己会成功——尽管 90% 的创业公司在 5 年内失败。"
+    ],
+    "区分「乐观的愿望」和「客观的预测」。用「参考类预测法」——找到类似的项目/人/情况，用他们的平均结果作为你的基准预测，然后说明你有什么独特理由可以超越这个基准。" ),
+
+  makeNode("sunkcost", "沉没成本谬误", "Sunk Cost Fallacy", "认知偏误",
+    "因为已经投入资源而继续坚持错误决策，尽管继续下去只会亏更多。理性决策应只考虑未来的成本与收益。",
+    [
+      { title:"剧院门票实验",
+        body:"问被试：花 100 元买了张戏票，到剧院发现票丢了，你会再花 100 元买一张吗？<strong>多数人说不</strong>。但如果问：到剧院发现丢了 100 元现金，你还会买票吗？多数人说会。金额相同，但丢失「票」被视为已投入的成本——这就是沉没成本谬误。" },
+      { title:"协和式飞机陷阱",
+        body:"英法政府明知协和式超音速客机项目在商业上注定失败，仍持续投入数十年。决策者公开表示<strong>「已经投入太多了，不能放弃」</strong>——经典的沉没成本谬误在国际级决策中的体现。" }
+    ],
+    [
+      "等了 30 分钟公交，不想让等待白费而继续等——虽然打车只花 10 元就能到。",
+      "看了一部烂片的前半段，因为「买了票」而坚持看完——浪费了票钱，又搭上了时间。",
+      "持有一只亏损股票不肯卖，「只要不卖就不算亏」——实际上持有等于每天都在做「继续持有」的决策。",
+      "一段不健康的关系，因为「在一起这么多年了」而舍不得分手。"
+    ],
+    "做决策时只问自己：「如果我现在从零开始，还会做同样的选择吗？」把「已经投入的」划掉——无论投入了多少，它们不影响未来的结果。让没参与前期投入的第三方来做决策。" ),
+
+  makeNode("framing", "框架效应", "Framing Effect", "认知偏误",
+    "同一信息的不同呈现方式导致完全不同的决策。系统1对「框架」产生强烈的情感反应，而非冷静分析内容本身。",
+    [
+      { title:"亚洲疾病问题",
+        body:"卡尼曼最著名的实验：600人感染致命疾病。(A方案) 确定救活200人；(B方案) 1/3概率全救活，2/3概率全死。<strong>72%选A。</strong>但换一种表述：(C方案) 确定死400人；(D方案) 1/3概率没人死，2/3概率600人全死。<strong>78%选D。</strong>——A和C、B和D 完全等价！只是从「救活」改为「死亡」框架，选择就完全逆转。" },
+      { title:"手术风险沟通",
+        body:"告知患者「术后存活率 90%」，68% 同意手术；告知「术后死亡率 10%」，仅 44% 同意。同样的信息，「活了」vs「死了」的框架改变了一切。" }
+    ],
+    [
+      "「含 10% 脂肪」vs「90% 脱脂」——相同产品，后者销量高得多。",
+      "超市标「每人限购 12 罐」比「买多少都可以」销量翻倍——稀缺框架激发囤货冲动。",
+      "年终评估：「你完成了 80% 的目标」vs「你还有 20% 的目标没完成」——一个激励，一个打击。",
+      "拍卖中「出价第二高者付钱也会得到产品吗？」的表述不同，完全改变出价策略。"
+    ],
+    "面对重要决策时，刻意用多种框架重新表述同一选择（收益框架→损失框架）。问自己：如果反过来描述，我的决定会变吗？在沟通中，慎重选择框架——它有巨大的影响力。" ),
+
+  makeNode("planning", "规划谬误", "Planning Fallacy", "认知偏误",
+    "系统性地低估任务完成时间和成本，同时高估收益。几乎见于所有类型的大型项目和个人计划。",
+    [
+      { title:"毕业论文字我估计",
+        body:"Buehler 让大学生预测自己完成毕业论文的时间，并给出「最乐观」、「最现实」、「最悲观」三种估计。结果：<strong>不到 30%</strong> 的人在「最悲观」估计内完成。即使被明确要求考虑意外，人们仍然严重低估。" },
+      { title:"悉尼歌剧院",
+        body:"1957 年预计造价 700 万澳元，1963 年竣工。实际：1973 年才完工，最终造价 <strong>1.02 亿澳元</strong>，超预算 <strong>14 倍</strong>。而且至今仍在不断修缮。" }
+    ],
+    [
+      "家庭装修：预计 2 个月 → 实际 6 个月。每次推迟都觉得「就差一点了」。",
+      "软件开发：预估 3 个月 → 最后 1 年才上线。每个程序员都低估想不到的 bug。",
+      "周末计划：「今天能做 8 件事」→ 实际只能完成 3 件。",
+      "政府基建：全世界没有一届奥运会不超预算，平均超支 172%。"
+    ],
+    "使用「外部视角」：不看自己的具体计划，而是问「类似项目实际花了多少时间和钱？」取那个数字作为基准。用「事前验尸」提前找出可能的延迟原因。将预估时间 ×1.5~2 作为缓冲。" ),
+
+  makeNode("halo", "光环效应", "Halo Effect", "认知偏误",
+    "对某人/事物某一方面的正面印象泛化到其他不相关的方面。长得好看 → 更聪明、更可信、更善良。",
+    [
+      { title:"外貌与选举",
+        body:"Todorov 让被试在 1 秒内看候选人照片并判断「谁看起来更能干」。仅凭照片的<strong>1 秒判断</strong>，预测了美国参议员和众议员选举结果的 <strong>70%</strong>。容貌的光环效应直接影响民主选举。" },
+      { title:"教师评估实验",
+        body:"让被试观看同一位讲师的两段录像，一段展现热情友好，一段展现冷淡严厉。实际上讲的是<strong>同一内容</strong>。看「热情版」的被试对讲师的颜值、口音、教学水平评价都更高——一个维度的光环照亮了所有维度。" }
+    ],
+    [
+      "苹果产品设计优雅→用户认为它的安全性也更好（实际上 iOS 和 Android 安全差距并不大）。",
+      "面试中一个幽默的开场→面试官认为候选人的专业能力也更强。",
+      "名人代言——消费者的情感从名人泛化到产品，尽管名人对产品品质一无所知。",
+      "包装精美的食品被感知为更健康、更天然——光环效应让你跳过营养标签。"
+    ],
+    "做评估时使用结构化评分，独立对各维度打分——先把所有人在「能力」上打分，再打分「合作性」，而非一次性形成一个整体印象。面试中用标准化的评分表而非自由讨论。" ),
+
+  makeNode("neglect", "基础比率忽视", "Base Rate Neglect", "认知偏误",
+    "系统性地忽视统计基础比率，过度关注个案描述信息。即使明确告知基础概率，人们仍然被生动的个案带偏。",
+    [
+      { title:"工程师-律师实验",
+        body:"告知被试：从 100 人中随机抽一人，其中 70 人是工程师、30 人是律师。然后给一段描述：「Jack 45 岁，已婚有 4 个孩子，保守、谨慎、有抱负，对政治不感兴趣，喜欢木工和数学谜题。」被试判断 Jack 是工程师的概率约为 <strong>90%</strong>——完全基于描述的相似度，几乎忽略了 70% 的基础比率。" },
+      { title:"出租车肇事实验",
+        body:"一座城市 85% 的出租车是绿色、15% 是蓝色。目击者指认肇事车是蓝色，测试显示该灯光条件下目击者正确率 80%。问：肇事车是蓝色的概率？大多数人回答 80%，但正确答案（用贝叶斯公式）约为 <strong>41%</strong>。人们忽视了基础比率。"
+      }
+    ],
+    [
+      "看到一篇关于某创业公司创始人的动人报道就想投资——忽略了 90% 的创业公司会失败。",
+      "听说某个抽烟喝酒活到 100 岁的人→认为抽烟也没那么有害，忽略了庞大的统计数据。",
+      "某个药物对某人特别有效→认为该药一定好，忽视了临床试验的平均效果可能很微弱。",
+      "朋友在某学校成绩很好→觉得那所学校教学质量高，忽略了全市平均水平才是更好的指标。"
+    ],
+    "养成「先看基础比率再看个案」的习惯。当听到成功/失败故事时，问：「这类情况的总样本是多少？成功率/失败率是多少？」使用贝叶斯思维：基础比率是起点，个案信息只是修正项。" ),
+
+  makeNode("conjunction", "合取谬误", "Conjunction Fallacy", "认知偏误",
+    "错误认为两个事件同时发生的概率高于单个事件发生的概率。违反了基本的概率逻辑，根源是代表性启发。",
+    [
+      { title:"琳达问题 (详细版)",
+        body:"卡尼曼最著名的实验之一。(A) 琳达是银行出纳；(B) 琳达是银行出纳且活跃于女权运动。<strong>85-90% 的人选 B</strong>。但概率法则：P(A∩B) ≤ P(A)。任何合取事件的概率≤其任一组成事件的概率。描述使 B 看起来「更典型」→代表性压倒了逻辑。" },
+      { title:"比尔问题",
+        body:"比尔 34 岁，聪明但缺乏想象力，数学好但人际弱。哪个更可能？(A) 比尔是会计师；(B) 比尔是会计师且业余玩爵士。更多人选 B——「玩爵士」填补了刻板印象中的空缺，尽管它额外增加了条件。" }
+    ],
+    [
+      "「明天会下雨并且降温」的概率不可能大于「明天会下雨」——但天气预报加上细节后人们觉得更可信。",
+      "商业计划书写得越详细、场景越生动，投资人觉得越可能成功——实际上更多细节意味着更多可能出错的地方。",
+      "带有具体剧情细节的阴谋论比简单版本更容易被人相信。"
+    ],
+    "警惕「场景越详细越可信」的错觉。问自己：加上更多条件后，概率是上升了还是下降了？如果两个条件同时发生的概率 > 单个条件，一定是哪里出了逻辑错误。用简单的概率结构审视复杂陈述。" ),
+
+  // ━━━━ 前景理论 ━━━━
+  makeNode("prospect", "前景理论", "Prospect Theory", "前景理论",
+    "卡尼曼获 2002 年诺贝尔经济学奖的核心理论。颠覆了传统经济学的「理性人」假设。核心洞察：人们在收益区风险规避，在损失区风险追求；对损失的敏感度约为收益的 2 倍；价值取决于相对于参照点的变化，而非绝对水平。",
+    [
+      { title:"前景理论的诞生—Allais 悖论",
+        body:"选择1：A) 100% 得 100万，B) 10% 得 500万、89% 得 100万、1% 得 0。多数人选 A。选择2：C) 11% 得 100万、89% 得 0，D) 10% 得 500万、90% 得 0。多数人选 D。但 A→C, B→D 这种选择模式违反了期望效用理论的<strong>独立性公理</strong>。确定性被赋予了额外权重——这正是前景理论解释的核心。" },
+      { title:"价值函数曲线",
+        body:"前景理论的价值函数有三个关键特征：(1) 定义在<strong>相对参照点的变化</strong>上而非绝对水平；(2) 收益区<strong>凹形</strong>（风险规避），损失区<strong>凸形</strong>（风险追求）；(3) 损失区比收益区<strong>陡峭约 2-2.5 倍</strong>——这就是损失厌恶的数学表达。"
+      }
+    ],
+    [
+      "同时持有盈利股票（风险规避→想卖）和亏损股票（风险追求→不想卖）——同一个人的同一时刻，在收益区和损失区行为完全相反。",
+      "赌场中赢钱的人下注趋于保守，输钱的人反而加大赌注想翻本。",
+      "人们为手机买保险（规避低概率大损失），又买彩票（追求低概率大收益）——四重模式同时运作。"
+    ],
+    "认识自己的参照点——是什么让你把同一件事定义为「收益」或「损失」？在做风险决策时，刻意用不同的参照点审视同一选项。利用价值函数的形态来设计更好的选择架构。" ),
+
+  makeNode("lossaversion", "损失厌恶", "Loss Aversion", "前景理论",
+    "损失带来的心理痛苦约为等量收益带来快乐的 2-2.5 倍。「失去 100 元的痛苦 > 获得 100 元的快乐」——这是人类决策中最强大的驱动力之一。",
+    [
+      { title:"马克杯实验 (Knetsch)",
+        body:"随机给一半被试发一个马克杯，另一半不给。有杯子的卖家愿意卖的平均价格是 <strong>7.12 美元</strong>，没有杯子的买家愿意付的平均价格仅 <strong>2.87 美元</strong>——卖家对「失去」杯子的定价是买家对「获得」定价的 <strong>2.5 倍</strong>。" },
+      { title:"高尔夫球实验",
+        body:"专业高尔夫选手推杆时，面对「保平标准杆」（避损）比面对「抓小鸟球」（求利）时成功率显著更高。同一批选手，同样距离的推杆，不同的框架→不同的专注度和成功率。"
+      }
+    ],
+    [
+      "宁可放弃潜在涨薪机会也不愿冒险——失去现有工资的恐惧压倒涨薪的可能收益。",
+      "超市限时优惠「今天不买明天就没了」比「今天买更划算」更有效——损失框架驱动力更强。",
+      "商场退货政策越宽松→越愿意买。「可以退」消除了损失的恐惧。",
+      "改掉旧习惯极难——失去熟悉感的痛苦远比获得新体验的快乐更强烈。"
+    ],
+    "在销售和沟通中，用「如果不行动会失去什么」比「行动会得到什么」更有效。在个人决策中，意识到损失厌恶可能让你错过好机会——问自己：「最坏情况真的有那么糟吗？」将损失厌恶转化为行动力。「失去的时间再也回不来」就是一种健康的损失框架。" ),
+
+  makeNode("endowment", "禀赋效应", "Endowment Effect", "前景理论",
+    "拥有某物后，对其估值远高于获得前的愿付价格。所有权本身创造了一种心理黏性——「我的」这个标签让东西立刻升值。",
+    [
+      { title:"马克杯/巧克力交换实验",
+        body:"学生随机获得马克杯或瑞士巧克力（两者市值相当）。然后允许交换。结果：<strong>只有 10% 的人进行了交换</strong>。按理说随机分配后应有约 50% 交换。但「我已经有了」的感觉产生即时禀赋效应，让学生高估手中物品的价值。" },
+      { title:"股票持有者的禀赋",
+        body:"投资者对已持有的股票估值系统性地高于未持有的同类股票——即使两者基本面完全相同。这解释了为什么人们不愿换掉自己持有的基金，甚至在表现持续逊于基准时也不愿调整。"
+      }
+    ],
+    [
+      "房子挂牌价往往高于市场价——房主对自己住了多年的房子附加了情感价值。",
+      "免费试用 30 天——一旦你把东西「当作自己的」，就不想退回去了。这就是试用模式的心理基础。",
+      "自己做的宜家家具比成品显得更有价值——「宜家效应」是禀赋效应的变体，投入劳动创造所有权感。",
+      "老股民不愿卖出基本面已变差的股票——持有多年产生的所有权黏性。"
+    ],
+    "做物品取舍时问自己：「如果我现在没有这个东西，我愿花多少钱买它？」（而非「我愿多少钱卖掉它？」）。意识到「高估自己拥有的」是人之常情——请第三方帮你估价通常更客观。" ),
+
+  makeNode("reference", "参照点依赖", "Reference Dependence", "前景理论",
+    "人们不评估绝对价值，而是相对于某个心理参照点判断得失。同一个客观结果，改变参照点就可能从「收益」变为「损失」。",
+    [
+      { title:"工资比较实验",
+        body:"问被试：以下哪种情况你更满意？(A) 你年薪 10 万，同事 8 万；(B) 你年薪 12 万，同事 15 万。多数人选 <strong>A</strong>——虽然 B 的绝对收入更高，但相对于同事的心理感受是「损失」。" },
+      { title:"价格参照点",
+        body:"人们对「公平价格」的判断完全依赖参照点。暴风雪后铲雪服务涨价会被视为<strong>不公平</strong>（参照点是日常价格），但新车上市定高价被视为<strong>正常</strong>（参照点是新车通常更贵）。涨价方向比价格本身更能引发愤怒。"
+      }
+    ],
+    [
+      "买股票的人，买入价就是参照点——高于它是「赚了」，低于它是「亏了」，不管公司基本面如何。",
+      "年终奖：期待 5 万→拿到 4 万觉得亏了（参照点是期望）；期待 2 万→拿到 4 万觉得大赚（同一笔钱！）。",
+      "看工资：绝对数值的幸福感弱于和同龄人比较的结果——朋友圈就是你的参照点。",
+      "餐厅消费：同样一碗面，路边摊 15 元觉得贵（参照点=路边摊），高级餐厅 50 元觉得合理（参照点=高级餐厅）。"
+    ],
+    "有意识地选择参照点，而非被动接受。审视自己的幸福来源：你的参照点让你更快乐还是更不快乐？在谈判中，帮对方设立一个有利的参照点（比如先展示更贵的选项）。" ),
+
+  makeNode("diminishing", "边际敏感递减", "Diminishing Sensitivity", "前景理论",
+    "心理价值随客观数量的增加而边际递减。从 100 到 200 元的心理差异，远大于从 1100 到 1200 元——尽管差额完全相同。",
+    [
+      { title:"财富与幸福",
+        body:"研究一致表明：收入翻倍并不会让幸福感翻倍。从年收入 3 万涨到 6 万幸福感提升显著，但从 30 万涨到 60 万的提升<strong>微乎其微</strong>。心理价值的边际递减是万无一失的规律。" },
+      { title:"奖励的边际递减",
+        body:"卡尼曼指出：一个 100 元礼物会比两个 50 元礼物带来更多愉悦——因为第二次收到的 50 元（边际）比第一次的 50 元感觉更少。聪明人会将礼物「合并」为一个大礼物。"
+      }
+    ],
+    [
+      "第一次加薪 5000 元欣喜若狂，第五次加薪 5000 元感觉平淡。",
+      "假期第一天的快乐远大于第七天——边际快乐递减，所以分散休假比一次长假总体幸福感更高。",
+      "消费：第一个包子的满足感最大，第三个已经无所谓了。",
+      "罚款：100 元到 200 元罚款的威慑力差距远大于 10000 元到 10100 元。"
+    ],
+    "应用：好事情<strong>分开</strong>享受（多个小惊喜 > 一个大惊喜），坏事情<strong>一起</strong>处理（一次大损失 < 多次小损失）。设计奖励方案时，分解为多次小奖励比一次大奖励更激励人心。" ),
+
+  makeNode("fourfold", "四重模式", "Fourfold Pattern", "前景理论",
+    "前景理论最优雅的综合：人类在四种概率×得失组合下表现出系统性的偏好反转。它同时解释了为什么人们既买保险（风险规避）又买彩票（风险追求）。",
+    [
+      { title:"四重模式矩阵",
+        body:"<strong>高概率×收益</strong>→风险规避（确定效应：宁愿要确定的较小收益）<br><strong>低概率×收益</strong>→风险追求（可能性效应：为小概率大收益买单，如彩票）<br><strong>高概率×损失</strong>→风险追求（绝望效应：为避免确定损失而赌一把）<br><strong>低概率×损失</strong>→风险规避（为小概率大损失买单，如保险）" },
+      { title:"同时买保险和彩票",
+        body:"一个被认为「理性」的人不应该同时买保险又买彩票——前者是风险规避，后者是风险追求。但现实中大量人同时做这两件事。四重模式完美解释了这个悖论：它们位于矩阵的不同象限。"
+      }
+    ],
+    [
+      "确定性效应：100% 获得 100 元 > 80% 获得 150 元（明确收益面前不愿冒险）。",
+      "可能性效应：花 2 元买一张中奖率 1/1400万 的彩票——那个渺茫的巨大收益可能性被严重高估。",
+      "打官司：胜诉把握大时倾向于和解（高概率收益→风险规避），败诉风险大时反而倾向孤注一掷（高概率损失→风险追求）。",
+      "面临裁员威胁时，员工更可能冒险跳槽——高概率损失的恐惧驱动了冒险行为。"
+    ],
+    "在做重大决策时画一个简单的 2×2 矩阵：概率高低×得失。自己在哪个象限？该象限的典型偏误是什么？刻意把自己置于四重模式的框架中审视，可以避免最极端的决策错误。" ),
+
+  makeNode("statusquo", "现状偏爱", "Status Quo Bias", "前景理论",
+    "人们强烈偏好维持现状。改变意味着可能的损失，而损失厌恶让改变变得异常困难——即使改变明显有利。",
+    [
+      { title:"默认选项与器官捐献",
+        body:"Johnson & Goldstein 的经典研究：器官捐献率在<strong>默认「是」（opt-out）</strong>的国家高达 85-99%（如奥地利、瑞典），而在<strong>默认「否」（opt-in）</strong>的国家仅 15-30%（如德国、丹麦）。选项完全相同，只是默认值不同——人们不去改变现状。" },
+      { title:"电力公司的绿色能源默认选项",
+        body:"德国一个电力公司的实验中，将绿色能源设为默认选项后，选择绿电的比例从 <strong>1% 飙升至 >90%</strong>。不是人们不在乎环境，是现状偏爱的力量远超环保意识。"
+      }
+    ],
+    [
+      "手机默认铃声用了 3 年——不是因为喜欢，是因为改起来麻烦。",
+      "同一家餐厅坐同一个位置、点同一道菜——现状偏爱降低决策成本。",
+      "保险续约率极高——即使有更便宜的产品，人们也懒得换，「已经习惯了」这个理由就够了。",
+      "工作多年不愿跳槽，即使新机会明显更好——改变意味着不确定，不确定≈可能的损失。"
+    ],
+    "把默认选项设为你想要的行为——这是最强大的助推工具之一。审视自己：当前的状态是「主动选择」还是「懒得改变」？对于重大事项（保险、订阅、投资），每年定期检查一次，作为「反现状偏爱日」。"
+  ),
+
+  // ━━━━ 两个自我 ━━━━
+  makeNode("experiencing", "体验自我", "Experiencing Self", "两个自我",
+    "活在当下的自我，每分每秒都在真实体验生活。感受疼痛与快乐，但它的声音在决策时常常被记忆自我忽略。",
+    [
+      { title:"冷水手实验 (经典版)",
+        body:"被试将手浸入 14°C 冷水（不舒适但非剧痛）。实验1：浸 60 秒。实验2：浸 60 秒后，水温暗中升至 15°C（仍然冷但略好），再浸 30 秒（共 90 秒）。事后问被试更愿意重复哪个实验？<strong>80% 选实验2</strong>——记忆自我选择了总痛苦时间<strong>更长</strong>（90秒 > 60秒）但结尾稍微好受一点的体验。体验自我不会做这种荒谬选择。" },
+    ],
+    [
+      "吃完一顿美味大餐，最后一道甜点是败笔——你对整餐的记忆和评价被毁了，尽管前面 90% 的体验很美好。",
+      "假期的最后一天阴雨绵绵——记忆自我认为「这次旅行不太好」，但体验自我在晴天时确实很快乐。",
+      "跑步时体验自我在受苦，但跑完后记忆自我说「太爽了」——谁的决定更真实？"
+    ],
+    "体验自我和记忆自我需要平衡。不是所有事都要为「好的记忆」而优化——有时纯粹的体验快乐本身就值得。做决策时问自己：我是为体验自我选（过程的快乐），还是为记忆自我选（事后回忆的美好）？"
+  ),
+
+  makeNode("remembering", "记忆自我", "Remembering Self", "两个自我",
+    "负责事后评价和决策的自我。它不关心体验的总持续时间，只记住峰值和结尾，决定了我们大部分选择和满意度评价。",
+    [
+      { title:"结肠镜检查实验",
+        body:"Redelmeier & Kahneman 让做结肠镜检查的病人每 60 秒报告一次疼痛程度（当时的设备比现在痛苦得多）。事后让病人回忆整个经历的痛苦程度。回忆评分与<strong>峰值 + 结尾平均值</strong>高度相关，与总时长几乎<strong>零相关</strong>。记忆自我完全无视了持续时间。" },
+      { title:"假期选择实验",
+        body:"问被试：如果即将失忆，(A) 去一个美好的地方度假但完全不会记得 vs (B) 哪也不去。多数人选 B——如果连记忆都没有，体验的意义似乎就消失了。这令人不安地证明：我们为记忆自我而活，而非体验自我。"
+      }
+    ],
+    [
+      "选择重复某个餐厅/电影/旅行，实际上选的是「记忆自我喜欢的」，而非「体验自我当时最享受的」。",
+      "一本书的前 80% 精彩、结尾烂尾→评价为「烂书」。一本书平平但结局震撼→「神作」——峰终定律在作祟。",
+      "回忆过去某段感情时，脑子里是高峰时刻和结局，而非日常的点点滴滴。",
+      "我们更愿意花钱在「会留下美好记忆」的事情上，而非「一直在快乐但不会记得」的体验上。"
+    ],
+    "利用峰终定律做好事：让会议在积极的氛围中结束，让旅行在精彩的高潮中收尾。意识到记忆自我的偏见：不要因为不好的结尾否定一段整体美好的经历。重要的体验，用心关注过程本身。"
+  ),
+
+  makeNode("peakend", "峰终定律", "Peak-End Rule", "两个自我",
+    "对一段经历的评价主要取决于最强烈时刻（峰值）和结束时刻（终点）的感受。经历的持续时长几乎不影响评价——这是记忆自我最核心的判断规则。",
+    [
+      { title:"冷水实验（峰终定律验证）",
+        body:"在冷水手实验中，实验1（60秒 14°C）vs 实验2（60秒 14°C + 30秒 15°C）。分析发现：总痛苦量=60秒 vs 90秒，实验2更糟。但「峰值」一样（都是 14°C），「终点」实验2 是 15°C（稍好），实验1 是 14°C（峰值即终点）。<strong>实验2 被记忆评价为痛苦更少，尽管它实际痛苦更长。</strong>这是峰终定律最干净的演示。" },
+      { title:"巧克力品尝实验",
+        body:"给被试 5 块不同品质的巧克力依次品尝。当被告知即将结束、还剩最后一块时，最后一块巧克力的品质<strong>极大影响</strong>了整体评分——即使前面 4 块的品质完全相同。好的结尾可以拯救平庸的中间过程。"
+      }
+    ],
+    [
+      "一部 3 小时电影，最后 20 分钟高潮→「太精彩了」；一部 2 小时好片，结尾平淡→「还行吧」。",
+      "用户对 App 的评价：如果最后一个交互体验流畅，容忍前面的小 bug；如果最后一步卡住，前面的顺畅都被否定了。",
+      "商务会议：在积极的总结和明确的下一步中结束 > 在讨论到一半时戛然而止。",
+      "迪士尼把最精彩的项目放在离出口近的位置——那不是偶然。"
+    ],
+    "主动设计「峰」和「终」：任何体验中，创造至少一个高峰时刻和一个积极的结尾。演讲的最后一句话、聚会的最后一个环节、产品的卸载流程——用心设计它们，因为是它们在定义记忆。" ),
+
+  makeNode("duration", "过程忽视", "Duration Neglect", "两个自我",
+    "记忆自我完全忽略经历的持续时间。不论快乐持续了 3 天还是 10 天，不论痛苦持续了 5 分钟还是 30 分钟——只要峰值和终点相同，记忆评价就一样。",
+    [
+      { title:"结肠镜时长实验",
+        body:"Redelmeier & Kahneman 分析了 600 多名结肠镜病人的数据。所有人的疼痛峰值相似，有人被检查 4 分钟，有人被检查 <strong>19 分钟</strong>。但记忆自我对两者的痛苦评价<strong>没有显著差异</strong>——近 5 倍的时间差被完全忽略。" },
+      { title:"假期时长 vs 假期记忆",
+        body:"问被试：一周假期和两周假期（都同样愉快且没有不好的结尾），你更快乐吗？两周假期客观上带给体验自我双倍的快乐，但<strong>一年后的回忆评价几乎没有区别</strong>——记忆存储的是「愉快假期」的标签，不是时长。" }
+    ],
+    [
+      "延长一个已经不错的假期不会增加回忆中的快乐——不如把钱花在另一个不同的体验上。",
+      "慢性疼痛病人的记忆评价与日复一日的煎熬时长关系微弱——记忆捕捉的不是总量，而是频繁程度和强度。",
+      "设计师优化表单流程：缩短填写时间固然好，但让<strong>最后一步</strong>特别简单愉快更重要。"
+    ],
+    "在体验中刻意关注过程：写日记记录每天的感受，而非只依赖事后的笼统记忆。在设计用户体验时，时长优化重要，但峰值和终点的优化可能影响评价更大。对于痛苦体验——缩短它很重要，即使记忆不会感谢你。"
+  ),
+
+  // ━━━━ 核心概念 ━━━━
+  makeNode("wysiati", "WYSIATI", "What You See Is All There Is", "核心概念",
+    "「所见即全貌」——系统1只根据手头有限信息构建一个尽可能连贯的故事，而根本不会考虑缺失了什么信息。不知道的信息就当不存在。这是过度自信和许多偏误的共同根源。",
+    [
+      { title:"信息遗漏实验",
+        body:"给被试一段关于某学生的描述，然后问他们对该学生的看法。不同的被试群收到<strong>完全相同但顺序反转</strong>的信息（如正面→负面 vs 负面→正面）。结果：收到的就是全部——没有人问「还有哪些我不知道的信息？」每个人基于不完整信息形成了坚定判断。" },
+      { title:"陪审团的 WYSIATI",
+        body:"实验中，模拟陪审员听到一方律师的辩论后，已形成强烈的判决倾向。即使被告知「另一方还有关键证据未呈现」，陪审员也无法<strong>不</strong>基于已听到的信息做判断。系统1无法为「未知信息」留白。"
+      }
+    ],
+    [
+      "看了一篇新闻报道就认为自己完全了解了一个复杂事件——「没看过的」那些视角和信息根本不存在于你的判断中。",
+      "面试一个候选人 10 分钟后就觉得可以决定录不录用——你不知道的（前同事评价、压力测试表现）被 WYSIATI 抹去了。",
+      "商业分析中只看手头的 Excel 数据就下结论，没有问「还缺什么数据？」",
+      "社交媒体上的争议：你看到的就是你所有的——所以你无法理解为什么对方那么坚信。"
+    ],
+    "每次做重要判断之前，问自己：<strong>「我还有什么信息是不知道的？」</strong>主动列出缺失的信息清单。在团队决策中，安排一个人专门指出「我们还没看到的是什么」——卡尼曼称之为「未知信息的质量」。"
+  ),
+
+  makeNode("regression", "回归均值", "Regression to the Mean", "核心概念",
+    "极端表现之后往往跟随更接近平均水平的表现。这是一个纯统计规律——不需要因果解释，但人类大脑必然为它编造原因。",
+    [
+      { title:"飞行员表扬与批评",
+        body:"卡尼曼曾为以色列空军教官讲解心理学。教官说：表扬表现好的飞行员后，下一次表现<strong>变差</strong>；批评表现差的飞行员后，下一次表现<strong>变好</strong>。因此结论：批评有效，表扬有害。卡尼曼指出这是纯粹的回归均值——表现是波动的，极端值之后自然向均值回归，与表扬或批评无关。教官不相信他。" },
+      { title:"高尔顿的发现",
+        body:"Francis Galton 发现：非常高的父亲，儿子倾向于比父亲矮（但仍高于平均）；非常矮的父亲，儿子倾向于比父亲高（但仍低于平均）。个子向平均身高<strong>回归</strong>——没有因果力量在拉拽，这是相关不完美的自然结果。"
+      }
+    ],
+    [
+      "吃了痛经药，下次不痛了→「药真有效」——可能只是回归均值，上次是异常值。",
+      "体育封面诅咒：上了 SI 封面后表现下滑——不是因为诅咒，是因为能上封面本身就是极端优异的表现，自然会回归。",
+      "股市大涨后→「该回调了」——回归均值是最可靠的金融预测，但每轮牛市人们都说「这次不一样」。",
+      "小孩考了第一名→下次退步→家长觉得松懈了——其实第一次考第一可能包含运气成分。"
+    ],
+    "当某次表现异常好/坏时，<strong>预期下一次会趋向均值</strong>——这是最准确的预测。不要为回归均值编造虚假的因果故事。在评估因果效果时，需要对照组：如果大多数人都会回归，治疗组的改善就不是治疗的功劳。"
+  ),
+
+  makeNode("smallnumbers", "小数定律", "Law of Small Numbers", "核心概念",
+    "人们错误地期望小样本也具有大样本的统计特性。即使理解大数定律，大脑在面对小样本时仍会本能地寻找模式——即使那些模式只是随机噪音。",
+    [
+      { title:"硬币投掷序列",
+        body:"让人判断以下哪条序列更像是随机投掷 8 次硬币的结果？HTHTTHHT vs HHHHTTTT。大多数人认为前者更随机，但其实<strong>两者等可能</strong>。人们期望小样本也看起来均匀——这就是「小数定律」：小样本应该具有大样本的统计特征。" },
+      { title:"肾脏病发病率研究",
+        body:"研究发现美国某地区肾脏癌发病率最低的地方都是<strong>人口稀少的小农村</strong>。是干净环境导致吗？实际上小样本的方差天然更大——非常小的县可能出现极高或极低的发病率，纯粹是<strong>随机波动</strong>。小数定律让人们为随机噪音编造病因。"
+      }
+    ],
+    [
+      "有人说「我认识的一个人抽烟活到 95 岁」——个案被当成流行病学证据。大样本才可靠。",
+      "A/B 测试：刚看到前 50 个样本就下结论——小样本方差极大，需要足够数量才有统计显著。",
+      "连续抛出 6 次硬币正面就觉得「下次该反面了」（赌徒谬误）——每次抛掷是独立的，概率始终 50%。",
+      "看到一个基金经理去年收益 30% 就认为他能力强——一年业绩的小样本说明不了什么。"
+    ],
+    "在做统计推断前，先问：样本量够大吗？对大样本的结果可以更有信心，小样本的极端值很可能只是噪音。不要用少数个案（「我认识一个人...」）来反驳统计规律。怀疑所有基于小样本的故事。"
+  ),
+
+  makeNode("priming", "启动效应", "Priming", "核心概念",
+    "接触某个刺激后，后续行为或判断被无意识地影响。如看到「老」这个词后走路变慢。⚠️ 重要提醒：部分经典启动研究（尤其是行为启动）在可重复性危机中未通过复制检验，但概念层面仍有启发价值。",
+    [
+      { title:"佛罗里达效应 (争议)",
+        body:"Bargh 经典实验：被试从包含「佛罗里达」、「灰白」、「皱纹」等词中组句后，离开实验室时走路速度<strong>变慢</strong>。暗示「老」的概念被启动→行为受到无意识影响。后续复制多次失败，属于受可重复性危机严重冲击的研究。" },
+      { title:"金钱启动实验 (争议)",
+        body:"Vohs 等研究发现，接触金钱相关图像后的被试变得更独立、更不乐于助人。后续大规模复制也遇到了困难。" }
+    ],
+    [
+      "看恐怖片后，听到家中正常声响更容易觉得是坏人入侵——情绪启动改变了对中性刺激的解读。",
+      "逛商场时背景音乐如果是法国香颂，消费者购买法国红酒的比例上升——文化联想被启动了。",
+      "面试前让自己做 2 分钟「权力姿势」→部分研究显示睾酮升高、自信增加——但这一发现同样存在争议。"
+    ],
+    "卡尼曼在 2012 年公开信中将启动研究的复制失败称为「一场车祸」。但这些研究的核心逻辑——环境线索可以无意识影响判断——在概念层面与其他已确认的偏误（如锚定、框架效应）一脉相承。对待启动效应报告保持审慎而非全盘接受。"
+  ),
+
+  makeNode("coherence", "认知连贯性", "Cognitive Coherence", "核心概念",
+    "系统1 会自动将接收到的碎片信息编织成一个内部一致、因果通顺的故事。故事越连贯 → 我们越确信 → 越不启动系统2。但这种连贯性是系统1制造的幻觉。",
+    [
+      { title:"信息片段整合实验",
+        body:"给被试两条信息：(1) 这个公司 CEO 很有魅力；(2) 这个公司的财务数据正在恶化。如果先给(1)再给(2)，被试形成的判断与先给(2)再给(1)的人<strong>完全不同</strong>。系统1 会根据信息接收顺序构建不同的叙事——两种叙事都很连贯、都很确信，但无法同时成立。" },
+      { title:"光环效应的连贯性作用",
+        body:"如果先知道一个人友好→后面所有的行为都被组织进「他是个好人」的故事中。如果先知道一个人聪明→后面所有的行为都围绕「聪明」形成连贯叙事。系统1 不能容忍不连贯——它会扭曲信息来维持故事的一致性。"
+      }
+    ],
+    [
+      "听了一场 TED 演讲后被深深说服——不是因为论证严密，而是因为演讲者故事讲得连贯流畅。",
+      "第一次见一个人，10 分钟内系统1已经编织了一个完整的性格故事——后面只是往这个故事里填充细节。",
+      "复盘自己的人生选择时，你讲述的是一段「不得不如此」的连贯叙事——实际上当年很多选择是偶然和冲动的。"
+    ],
+    "警惕「故事越流畅→越要怀疑」。强迫自己考虑替代性叙事：「如果用完全不同的角度来讲同一个事实，会是什么样子？」在做关键决策时，请持不同观点的人各讲一个连贯的故事，然后对比。"
+  ),
+
+  makeNode("lazysys2", "系统2的懒惰", "Lazy System 2", "核心概念",
+    "系统2 本质上是「节能模式」，能不动就不动。多数时候它满足于系统1的直觉答案，只做一个印章盖章的动作。真正的独立思考需要刻意调用，而调用本身就是耗能的。",
+    [
+      { title:"CRT 测验与系统2懒惰",
+        body:"Shane Frederick 开发的 CRT（认知反思测验）包含 3 个问题（如球棒和球问题）。答对 CRT 更少的人，系统2 更懒惰——他们更依赖直觉、更易受框架效应影响、更不耐延迟满足。<strong>CRT 得分预测了多种理性决策能力。</strong>" },
+      { title:"字体流畅度实验",
+        body:"把同样的问题用<strong>难读的字体</strong>打印出来，答对率反而显著提高。因为难读触发了系统2的警觉——「这里需要我启动」——而流畅的字体让系统2处于懒惰的不干预模式。" }
+    ],
+    [
+      "你有多频繁地对一个直觉答案说「行吧就这样」而没有多想一步？每一次都是系统2的懒惰。",
+      "开会时顺着讨论惯性点头赞同——其实启动系统2去批判性思考需要克服认知惯性。",
+      "购物时懒得比较产品细节，凭感觉直接选——系统2 说「太麻烦了，凭直觉吧」。",
+    ],
+    "刻意增加认知摩擦：把复杂问题用难读的字体呈现、用外语思考、向一个 5 岁小孩解释你的推理——这些方法迫使系统2醒来。建立「系统2检查点」习惯：每天在最重要的 2-3 个决策上，刻意慢下来 5 分钟。" ),
+
+  // ━━━━ 应用 ━━━━
+  makeNode("nudge", "助推理论", "Nudge Theory", "应用",
+    "Richard Thaler（2017诺贝尔奖）基于卡尼曼研究提出：通过精心设计「选择架构」温和引导行为，不限制任何人的自由。核心是利用系统1的特性让正确的选择成为最容易的选择。",
+    [
+      { title:"自助餐厅的食物摆放",
+        body:"学校自助餐厅中，把健康食物（水果、蔬菜）放在<strong>视线水平、容易拿到</strong>的位置，把不健康食物放在角落。没有禁止任何食物，健康食物的消费量增加了 <strong>25% 以上</strong>。这就是助推——不限制选择，但让好选择变得更容易。" },
+      { title:"退休储蓄 Save More Tomorrow",
+        body:"Thaler & Benartzi 设计：员工承诺未来的加薪的一部分自动投入退休账户（而非现在减薪）。参与率从 40% 飙升至 <strong>78%</strong>，4 年后储蓄率从 3.5% 增至 <strong>13.6%</strong>。利用现状偏爱和损失厌恶（不从现有收入扣钱）解决了一个巨大的社会问题。" }
+    ],
+    [
+      "自动订阅续费——取消需要主动操作，90% 的人不会取消。默认选项就是最强的助推。",
+      "食堂把水果放在出口处而非藏在角落→水果消费量大幅增加。",
+      "超市把糖果撤出收银台通道→冲动购买大幅下降。",
+      "把运动计划写进日历而非「有空就锻炼」→执行率翻倍。环境设计 > 意志力。"
+    ],
+    "如果你要推动行为改变，不要试图改变人的想法（费力且无效），改变他们的环境。问自己：「怎样让正确的行为成为默认选项、最简单的路径？」好的助推是透明的——知道它在运作的人仍然乐于被它影响。" ),
+
+  makeNode("premortem", "事前验尸", "Pre-Mortem", "应用",
+    "Gary Klein 发明的决策技术：在决策执行前，假设项目已经失败，集体反思「为什么会失败？」通过反向想象激发对潜在风险的系统性思考，有效对抗过度乐观和群体思维。",
+    [
+      { title:"卡尼曼的推荐",
+        body:"卡尼曼在书中写道，当他说到事前验尸时，几乎所有接触过的组织都表现出极大兴趣。纽交所、五角大楼、大型咨询公司都曾引入此方法。卡尼曼本人认为这是他推荐过的<strong>最有效的决策改善工具</strong>。" },
+      { title:"医疗领域的应用",
+        body:"约翰霍普金斯医院引入事前验尸，在手术前让团队想象「病人死亡了——最可能的原因是什么？」结果<strong>显著减少</strong>了因沟通失误导致的医疗事故。每个人都被授权说出担忧，而不被视为消极。"
+      }
+    ],
+    [
+      "项目启动会上花 15 分钟做一次事前验尸：「现在是半年后，项目彻底失败。写出你认为失败的原因。」——然后回来解决这些风险。",
+      "婚礼策划：想象婚礼当天最糟糕的情景，提前做好预案。",
+      "产品发布前：假设产品没有达到预期销量，为什么？→能发现定价、推广、竞品等关键遗漏。",
+      "个人年度目标：「明年这个时候我没完成目标——为什么？」比「我一定能完成」更有实际价值。"
+    ],
+    "在项目早期（而非快结束时）做事前验尸。让所有利益相关者参与，尤其是一线执行者——他们知道上级忽略的细节。创造一个安全的氛围：想象失败不是负面行为，而是聪明的风险防控。把发现的风险记录下来，转化为具体的行动计划。" ),
+
+  makeNode("behaviorecon", "行为经济学", "Behavioral Economics", "应用",
+    "卡尼曼与 Richard Thaler 共同奠基的学科。用心理学的发现系统修正传统经济学的「理性人」（Homo Economicus）假设。核心贡献：证明人类不是随机非理性，而是系统性、可预测地非理性。",
+    [
+      { title:"「Econs」vs「Humans」",
+        body:"Thaler 在《Misbehaving》中提出「Econs」（经济人，理性自利、完美计算）和「Humans」（真实人类，情绪化、短视、受偏误影响）的区分。行为经济学研究的是 Humans 而非 Econs——而几乎所有经济政策模型都基于 Econs。" },
+      { title:"英国行为洞察团队 (BIT)",
+        body:"2010 年英国政府设立全球首个「助推小组」，将行为经济学应用于公共政策。通过修改催税信的措辞（加入社会规范：「大多数人在你之前已经缴税了」），<strong>追回数亿英镑税款</strong>——成本近乎为零。"
+      }
+    ],
+    [
+      "退休储蓄默认选项从手动加入改为自动加入后，参与率从 ~40% 飙升至 ~90%——公共政策的典范行为经济学应用。",
+      "信用卡的最低还款额设置——设得过低=助推了高利息债务的积累。政策设计处处涉及行为经济学。",
+      "超市的定价策略：9.99 元 vs 10 元——那个 1 分的差距来自对左位数效应的深刻理解。"
+    ],
+    "理解行为经济学的实践含义：不要责怪用户/消费者/员工的「不理性」行为——设计系统来适应真实人类，而非假设中的理性人。政策设计、产品设计、组织管理中，默认选项和框架选择是最重要但最被忽视的杠杆。" ),
+
+  makeNode("choicearch", "选择架构", "Choice Architecture", "应用",
+    "设计决策环境的结构和呈现方式以影响行为。没有「中性」的设计——选项的顺序、默认值、表述方式都在引导着选择。既然一切设计都是某种选择架构，不如有意识地设计。",
+    [
+      { title:"器官捐献默认选项",
+        body:"同样的法律规定、同样的自由选择权——只是默认选项从「否」改为「是」（可退出）——捐献率从 <strong>15% 跃升至 90%</strong>。选择架构是自由与效率的完美结合：没人被强迫，但成千上万条生命被拯救。" },
+      { title:"养老金计划设计",
+        body:"研究表明：员工面对仅 2 个养老金选项时 75% 参与，面对 <strong>59 个选项</strong>时参与率降到 65%（选择过载）。此外，默认缴费率从 3% 改为 6% 时，几乎没有员工调低——他们接受了架构师设定的默认值。"
+      }
+    ],
+    [
+      "表单中把「同意隐私条款」默认勾选，同意率 > 90%；不默认勾选，同意率 < 30%。",
+      "APP 中把「一键登录」放在突出的绿色按钮，「手机号注册」放在灰色文字链接——这就是选择架构在引导用户。",
+      "公司把健康零食放在会议桌中央，垃圾食品放在柜子里——参会者吃掉更多健康食物，但没有人觉得被限制。",
+      "父母问孩子「你要吃西兰花还是菠菜？」而非「你要吃什么蔬菜？」——限制选项数降低了决策难度。"
+    ],
+    "审视你设计的一切——包含哪些选项、默认值是什么、选项如何排序——这些都是选择架构。好的选择架构是透明的、可被理解的、与用户利益一致的。问自己：如果默认选项反过来，人们还会做同样的选择吗？如果会，说明这不是自由选择而是被动接受。" ),
+];
+
+// ╔══════════════════════════════════════════════════════════════╗
+// ║  练习题映射表（每个概念 1-2 题）                             ║
+// ╚══════════════════════════════════════════════════════════════╝
+
+const nodeQuizMap = {
+
+  // ── 双系统 ──
+  system1: [
+    { type:"choice", q:"开车时你能一边聊天一边保持车道，这主要依靠？", opts:["系统1的自动处理","系统2的深度计算","两个系统同时等量工作","肌肉记忆与思维无关"], ans:0, exp:"系统1能同时处理多项自动任务（驾驶、聊天），只有当突发情况出现时才唤醒系统2。" },
+    { type:"truefalse", q:"系统1约占日常决策的 96%，是高效生存工具而非敌人。", ans:0, exp:"正确。卡尼曼强调系统1不是缺陷而是进化优势——它让我们能快速应对大多数日常场景。关键是知道何时需要启动系统2。" }
+  ],
+  system2: [
+    { type:"choice", q:"以下哪个场景最能体现系统2的「一次只能做一件事」？", opts:["边看电视边吃饭","边算账边开车——两者都明显变差","边走路边听音乐","边聊天边刷手机"], ans:1, exp:"系统2处理的是序列化、需要集中注意力的任务。算账和开车都需要系统2，同时进行会导致两者都严重受损。其他选项至少有一项是系统1自动处理。" },
+    { type:"truefalse", q:"法官在饭前更可能拒绝假释——因为系统2的自我控制消耗葡萄糖，疲劳时倾向于默认（拒绝）选项。", ans:0, exp:"正确。这是自我损耗的经典证据。系统2消耗真实生理能量，饥饿/疲劳时倾向于选择认知上省力的默认选项。" }
+  ],
+  "dual-process": [
+    { type:"choice", q:"卡尼曼为何用「系统1/系统2」而非「直觉系统/分析系统」命名？", opts:["出版社要求简短名称","为避免人格化——它们是两种认知过程，不是大脑中两个「小人」","这两个名字更容易被记住","随机选择"], ans:1, exp:"卡尼曼刻意使用非描述性命名，避免读者将它们想象成大脑中的两个独立代理人。它们是两种信息处理模式——有用的隐喻，不是实体。" }
+  ],
+
+  // ── 启发式 ──
+  availability: [
+    { type:"choice", q:"空难后买航空保险的人数激增，但实际空难概率没有变化。这体现了？", opts:["可得性启发——越容易想到的例子，越被高估其概率","锚定效应","确认偏误","人们突然变得谨慎"], ans:0, exp:"空难新闻让事故场景极容易回忆（高可得性），系统1用「回忆的容易度」替代「统计概率」做判断。" }
+  ],
+  anchoring: [
+    { type:"choice", q:"卡尼曼的实验中，幸运转盘停在10的被试估计联合国非洲国家比例为25%，停在65的估计45%。这证明？", opts:["转盘数字与真实比例巧合接近","人们善于利用随机信息","即使完全随机的锚点也能显著影响判断","被试不够聪明"], ans:2, exp:"锚定效应的力量在于——即使锚点明显是随机且无关的，它仍会无意识地拉偏后续判断。被试知道转盘数字是随机生成的，但无法消除其影响。" }
+  ],
+  represent: [
+    { type:"scenario", q:"「琳达问题」中85%的人认为「银行出纳+女权主义者」比「银行出纳」更可能——尽管前者是后者的子集。这从根本上说明了什么？", opts:["大多数人不懂概率逻辑","代表性启发压倒逻辑——描述越匹配刻板印象，越「感觉」更可能","琳达的描述有误导性","题目设计有缺陷"], ans:1, exp:"合取谬误的本质：代表性（描述匹配度）压倒了概率法则（P(A∩B) ≤ P(A)）。系统1被生动的典型描述俘获，系统2偷懒没有检验逻辑。" }
+  ],
+  affect: [
+    { type:"choice", q:"Slovic发现：喜欢核能的被试判断其「低风险高收益」，反感的判断「高风险低收益」。这说明？", opts:["核能确实低风险","情感启发——喜欢/厌恶直接驱动了风险与收益的判断","被试是核能专家","风险感知与实际风险无关"], ans:1, exp:"情感启发：系统1用「感觉好不好」直接替代了「风险有多高、收益有多大」的复杂评估。在真实世界中，高风险与高收益往往是正相关的。" }
+  ],
+  substitution: [
+    { type:"choice", q:"面试官被问「候选人能力如何」，回答「他给人印象很好」。这最有可能是？", opts:["候选人确实能力很强","替代启发——系统1用「我喜欢他吗」替代了「他能力如何」","面试官没有认真面试","印象和能力没有区别"], ans:1, exp:"当我们面对复杂问题（评估能力）时，系统1悄悄用简单问题（感觉好吗）替换——而面试官以为自己评估了能力。" }
+  ],
+
+  // ── 认知偏误 ──
+  confirmation: [
+    { type:"choice", q:"Wason的2-4-6实验发现被试只提「8-10-12」等确认性数列，不提证伪性的。这说明？", opts:["被试数学不好","确认偏误——人们主动寻找支持已有假设的证据，回避反面测试","题目太简单了","被试都找到了正确答案"], ans:1, exp:"2-4-6实验是确认偏误的经典演示。被试坚信规则是「递增2」→只提出符合这个假设的数列→从未提出可能推翻假设的数列（如1-3-5）。" }
+  ],
+  overconfidence: [
+    { type:"truefalse", q:"卡尼曼发现：专家的预测准确率往往不优于简单统计模型，有时不如随机猜测。", ans:0, exp:"正确。知道得越多→构建的故事越连贯→越确信——但准确率并没有提高。专家对自身准确率的自信与实际准确率之间存在系统性鸿沟。" }
+  ],
+  hindsight: [
+    { type:"choice", q:"金融危机后大家说「泡沫这么明显为什么没人看到」，但危机前几乎没人准确预测。这是？", opts:["大家都不够聪明","后见之明——结果已知后高估过去的可预测性","金融系统太复杂","只有少数人预见到了"], ans:1, exp:"后见之明让我们在事后觉得「一切都很明显」，从而无法从「为什么当时没看到」中学习。关键是：决策时记录当时的推理和依据，而非仅凭事后记忆判断。" }
+  ],
+  optimism: [
+    { type:"truefalse", q:"调查显示0%的新婚夫妇认为自己会离婚——尽管客观离婚率约50%。这是乐观偏误的典型体现。", ans:0, exp:"正确。即使被告知客观数据，人们仍然坚信自己会是例外。乐观偏误在个人预测中极为顽固——对别人理性，对自己乐观。" }
+  ],
+  sunkcost: [
+    { type:"scenario", q:"你等了30分钟公交，想打车只需10元，但觉得「都等这么久了」而继续等。理性分析下，正确的做法是？", opts:["继续等——已经投入了时间","忘掉30分钟——比较「再等」和「花10元打车」的未来成本收益","永远不该打车","每天都不该等公交"], ans:1, exp:"沉没成本谬误：已经投入的30分钟无法收回，理性决策只应考虑未来——「继续等还要多久、打车花多少钱？」而非「已经等了多久」。" }
+  ],
+  framing: [
+    { type:"choice", q:"「存活率90%」vs「死亡率10%」——同一手术的同意率分别为68%和44%。原因？", opts:["患者不识字","框架效应——收益框架让人更愿意冒险，损失框架让人更保守","医生在误导患者","数据有误"], ans:1, exp:"信息完全相同（90%存活=10%死亡），但「存活」激发的是收益框架（安全、积极），「死亡」激发的是损失框架（恐惧、回避）。系统1对框架的情感反应是即时且强烈的。" }
+  ],
+  planning: [
+    { type:"truefalse", q:"规划谬误指人们系统性地高估任务所需时间和成本，低估潜在收益。", ans:1, exp:"错误。这恰好说反了——规划谬误是<strong>低估</strong>时间和成本、<strong>高估</strong>收益。几乎所有大型项目都超预算超工期。" }
+  ],
+  halo: [
+    { type:"choice", q:"Todorov发现仅凭1秒看候选人照片的判断，能预测约70%的选举结果。这说明？", opts:["选民能准确通过外貌判断能力","光环效应——外貌的正面印象泛化到能力、可信度等无关维度","选举结果随机","照片质量决定一切"], ans:1, exp:"光环效应：对「看起来能干」的直觉感觉自动覆盖了所有评价维度——能力、诚信、领导力。选民以为评估了候选人的资质，实际被系统1的外貌印象主导了。" }
+  ],
+  neglect: [
+    { type:"choice", q:"告知被试70%是工程师30%是律师，然后给出一个「保守、喜欢数学」的描述。被试判断该人是工程师的概率约90%——为什么这是错的？", opts:["描述太模糊","基础比率忽视——被试被生动描述带偏，忽略了70%才是正确起点","工程师确实更多","数学爱好者一定是工程师"], ans:1, exp:"即使描述完全匹配「工程师原型」，基础比率（70%）是贝叶斯推理的起点。个案信息只能在这个基础上做修正，而非完全取代基础比率。" }
+  ],
+  conjunction: [
+    { type:"truefalse", q:"「合取谬误」指人们错误认为两个事件同时发生的概率可以高于其中单个事件发生的概率。", ans:0, exp:"正确。概率法则：P(A∩B) ≤ P(A)。任何合取事件的概率不可能超过其任一组成事件。但生动的描述可以让合取事件「感觉」更可能。" }
+  ],
+
+  // ── 前景理论 ──
+  prospect: [
+    { type:"choice", q:"前景理论的核心洞察不包括以下哪项？", opts:["价值取决于相对参照点的变化而非绝对水平","收益区风险规避，损失区风险追求","损失的心理权重约为收益的2-2.5倍","人们在任何时候都是完全理性的"], ans:3, exp:"前景理论正是为了修正「完全理性」假设而提出的。其余三项都是前景理论的核心洞察。" }
+  ],
+  lossaversion: [
+    { type:"choice", q:"马克杯实验中，卖家（有杯子）愿意接受的最低卖价是买家（无杯子）愿付价格的约2.5倍。这体现？", opts:["卖家贪心","损失厌恶——「失去」杯子的心理痛感远大于「获得」的快乐","买家太穷","实验设计有缺陷"], ans:1, exp:"损失厌恶的力量：所有权一旦建立，放弃意味着「损失」——损失的心理权重是等量「获得」的2-2.5倍。这就是为什么「免费试用」如此有效。" }
+  ],
+  endowment: [
+    { type:"truefalse", q:"在随机获得马克杯或巧克力的学生中，约90%的人选择交换。", ans:1, exp:"错误。约<strong>90%的人选择不交换</strong>——而不是交换。一旦拥有了某物，禀赋效应让人们高估它的价值，不愿放弃。「这是我的」这个标签让物品瞬间升值。" }
+  ],
+  reference: [
+    { type:"scenario", q:"小张年终奖5万（去年3万）→满意；小李也5万（同事都8万）→不满。这说明？", opts:["小张更容易满足","参照点依赖——满意度取决于相对于参照点的变化，而非绝对金额","小李贪心","公司薪酬不公平"], ans:1, exp:"同样是5万元，小张的参照点是「去年的3万」→获得2万，小李的参照点是「同事的8万」→相对损失3万。参照点决定了同一笔钱是「收获」还是「损失」。有意识地选择参照点。" }
+  ],
+  diminishing: [
+    { type:"choice", q:"为什么「好事分开享受，坏事一起承受」符合边际敏感递减原理？", opts:["分开更省时间","分开获得两次「第一口」的高峰体验；合并只有一次损失参照","人多时应该分开","这是传统智慧"], ans:1, exp:"边际敏感递减：第一次获得100元的快乐远大于第N次。所以好消息分开送 → 两次高峰体验；坏消息合并告诉 → 只有一个参照点、一次痛苦。" }
+  ],
+  fourfold: [
+    { type:"choice", q:"四重模式如何解释「同一个人既买保险又买彩票」这个看似矛盾的行为？", opts:["这是非理性的，无法解释","保险（低概率大损失→风险规避）与彩票（低概率大收益→风险追求）位于四重模式的不同象限，并非矛盾","这个人收入很高","保险和彩票是同一类产品"], ans:1, exp:"四重模式优雅地整合了看似矛盾的行为：低概率×大损失→风险规避（保险）；低概率×大收益→风险追求（彩票）。概率权重函数在极低概率处非线性扭曲。人不是单一维度的风险规避者或追求者。" }
+  ],
+  statusquo: [
+    { type:"choice", q:"器官捐献默认「是」的国家参与率85-99%，默认「否」的仅15-30%。核心驱动是？", opts:["公民道德水平不同","现状偏爱——改变默认选项需要主动行动，而系统2懒惰","法律不同","医疗系统差异"], ans:1, exp:"现状偏爱是损失厌恶的直接产物：改变现状=潜在的损失+系统2的认知成本。默认选项之所以是「最强大的助推」，正是因为它本身就是现状——人们极少主动偏离。" }
+  ],
+
+  // ── 两个自我 ──
+  experiencing: [
+    { type:"choice", q:"体验自我和记忆自我的核心区别是？", opts:["体验自我感受当下每刻，记忆自我负责事后评价和决策","两者完全相同","体验自我更聪明","记忆自我不存在"], ans:0, exp:"体验自我活在当下，每分每秒感受；记忆自我只记住峰值和结尾，并掌控了大多数「是否重复」的决策。两者经常冲突——我们为记忆自我而活，而非体验自我。" }
+  ],
+  remembering: [
+    { type:"choice", q:"结肠镜实验中，病人的回忆评分与疼痛总时长几乎零相关，但与「最疼+最后」高度相关。这支持？", opts:["病人不诚实","记忆自我只关心峰值和结尾——峰终定律","医生操作有问题","疼痛测量不准"], ans:1, exp:"记忆自我忽略持续时间（过程忽视），只基于峰值和终点做评价。有人4分钟完成检查，有人19分钟，事后回忆评分相同——5倍的时间差被完全忽略。" }
+  ],
+  peakend: [
+    { type:"choice", q:"迪士尼把最精彩的项目放在出口附近，这不是偶然——他们利用了？", opts:["乐园布局需要","峰终定律——终点体验决定了游客的整体评价","游客体力的分布","随机安排"], ans:1, exp:"峰终定律的巧妙应用：出口附近的高潮体验让「终点」格外精彩，从而提升整体评价。任何体验中，终点体验的权重远超中间过程。演讲、会议、产品设计都应精心设计终点。" }
+  ],
+  duration: [
+    { type:"truefalse", q:"根据「过程忽视」，将愉快假期从一周延长到两周，一年后的回忆快乐也会翻倍。", ans:1, exp:"错误。过程忽视恰恰意味着：延长时间对记忆评价几乎没有影响。只要峰值和终点相同，一周和两周在回忆中「感觉」差不多。不如把钱花在另一个不同体验上。" }
+  ],
+
+  // ── 核心概念 ──
+  wysiati: [
+    { type:"choice", q:"WYSIATI（What You See Is All There Is）的含义是？", opts:["眼见为实","系统1只根据手头有限信息构建故事，不知道的信息就当不存在","看到越多判断越准","图片比文字有力"], ans:1, exp:"WYSIATI是卡尼曼最重要的元概念之一——系统1在信息不完整时不会标记出「这里还有缺失」，而是直接用现有信息构建看似连贯的故事。这是过度自信和确认偏误的深层根源。" }
+  ],
+  regression: [
+    { type:"choice", q:"飞行员被表扬后表现变差、被批评后表现变好——教官认为是批评有效。卡尼曼指出这是？", opts:["批评确实有效","回归均值——极端表现后自然向平均回归，与表扬/批评无关","飞行员故意的","训练方法有问题"], ans:1, exp:"回归均值不需要任何因果力量——它是统计必然性。表现有随机波动，极端值之后自然趋向均值。表扬后变差、批评后变好都是同一个统计现象，教官却为它编造了相反的因果解释。" }
+  ],
+  smallnumbers: [
+    { type:"choice", q:"看到6次硬币正面就觉得「该出反面了」——这反映了？", opts:["对概率的正确理解","小数定律——错误期望小样本也具有大样本的统计特性（赌徒谬误）","硬币有问题","数学直觉很好"], ans:1, exp:"每次抛硬币是独立的，概率始终50%。小数定律让人们期望短序列也「看起来均匀」——但随机序列必然包含一些看起来不随机的片段。" }
+  ],
+  priming: [
+    { type:"choice", q:"关于启动效应，卡尼曼在2012年发表了什么看法？", opts:["启动效应是他最重要的发现","他公开承认部分启动研究未通过复制检验，称其为「一场车祸」","启动效应已被完全推翻","他从未评论过"], ans:1, exp:"科学需要自我纠正。卡尼曼坦率承认行为启动研究的复制失败，但这不影响核心框架（双过程、启发式、损失厌恶）的稳固性——后者已通过成千上万次独立验证。" }
+  ],
+  coherence: [
+    { type:"choice", q:"为什么「故事越流畅越要怀疑」？", opts:["流畅的故事通常是假的","认知连贯性是系统1制造的幻觉——信息可能残缺或被扭曲以维持连贯性","讲故事的人不可信","连贯的故事太复杂"], ans:1, exp:"系统1为了构建连贯叙事，会自动填补空缺、扭曲不一致的信息。一个高度流畅的故事可能建立在WYSIATI的残缺信息上。对抗方式：强迫自己考虑替代性叙事。" }
+  ],
+  lazysys2: [
+    { type:"choice", q:"同一道逻辑题用难读字体打印后正确率反而提高——最合理的解释是？", opts:["难读字体更优雅","认知摩擦唤醒了懒惰的系统2——「这里有困难，我需要介入」","参与者更努力","字体和逻辑有关联"], ans:1, exp:"系统2默认节能模式——信息流畅→不启动；信息有摩擦→被唤醒。这一发现对教学、法律文件设计、安全警示有直接启示。" }
+  ],
+
+  // ── 应用 ──
+  nudge: [
+    { type:"choice", q:"以下哪项最符合「助推」(Nudge)的定义？", opts:["通过法律强制要求某种行为","温和引导行为但不限制选择自由——让正确选择成为最容易的选择","提供经济激励","开展公众教育活动"], ans:1, exp:"助推的核心理念是「自由家长主义」——通过改变选择架构引导行为，但始终保留选择的自由。法律强制属于硬家长主义，不是助推。" }
+  ],
+  premortem: [
+    { type:"choice", q:"「事前验尸」(Pre-Mortem)的工作方式是？", opts:["项目失败后复盘","项目启动前假设已失败，反向推导可能原因","请第三方审核","分析历史数据"], ans:1, exp:"事前验尸是对抗乐观偏误和群体思维的最有效工具之一。在信心最足的时刻强制反向思考，让隐藏风险合法地浮出水面。卡尼曼称之为他推荐过的最有用的决策改善技术。" }
+  ],
+  behaviorecon: [
+    { type:"truefalse", q:"行为经济学假设人是完全理性的「经济人」，传统经济学则承认人的系统性偏误。", ans:1, exp:"错误。正好相反——传统经济学假设理性「经济人」(Econs)，行为经济学用心理学证据证明真实的人(Humans)是系统性非理性的。" }
+  ],
+  choicearch: [
+    { type:"choice", q:"以下哪项<strong>不是</strong>选择架构的体现？", opts:["器官捐献的默认选项从「否」改为「是」","餐厅把健康食品放在视线水平位置","法律禁止销售高糖饮料","APP把绿色按钮设为默认操作"], ans:2, exp:"前三个都是选择架构的例子——不限制选择但引导行为。法律禁止高糖饮料属于强制禁令，不是选择架构。选择架构的核心是设计选项的呈现方式，而非删除选项。" }
+  ]
+
+  // 注：地图中的题目类型 type 可选 "choice"(单选)、"truefalse"(判断)、"scenario"(场景)
+  // ans: 对于 choice/scenario 是正确选项索引（0-based），对于 truefalse 是 0=正确 1=错误
+};
+
+// ╔══════════════════════════════════════════════════════════════╗
+// ║  连线关系                                                   ║
+// ╚══════════════════════════════════════════════════════════════╝
+
+const links = [
+  { source: "system1", target: "system2" },
+  { source: "dual-process", target: "system1" },
+  { source: "dual-process", target: "system2" },
+
+  { source: "system1", target: "availability" },
+  { source: "system1", target: "anchoring" },
+  { source: "system1", target: "represent" },
+  { source: "system1", target: "affect" },
+  { source: "system1", target: "substitution" },
+
+  { source: "system1", target: "confirmation" },
+  { source: "system1", target: "overconfidence" },
+  { source: "system1", target: "hindsight" },
+  { source: "system1", target: "optimism" },
+  { source: "system1", target: "halo" },
+  { source: "system1", target: "framing" },
+
+  { source: "availability", target: "overconfidence" },
+  { source: "anchoring", target: "neglect" },
+  { source: "represent", target: "neglect" },
+  { source: "represent", target: "conjunction" },
+  { source: "substitution", target: "confirmation" },
+  { source: "affect", target: "framing" },
+  { source: "anchoring", target: "sunkcost" },
+  { source: "optimism", target: "planning" },
+
+  { source: "system2", target: "lazysys2" },
+  { source: "lazysys2", target: "confirmation" },
+  { source: "lazysys2", target: "overconfidence" },
+  { source: "lazysys2", target: "sunkcost" },
+
+  { source: "system1", target: "prospect" },
+  { source: "prospect", target: "lossaversion" },
+  { source: "prospect", target: "endowment" },
+  { source: "prospect", target: "reference" },
+  { source: "prospect", target: "diminishing" },
+  { source: "prospect", target: "fourfold" },
+  { source: "lossaversion", target: "endowment" },
+  { source: "lossaversion", target: "statusquo" },
+  { source: "reference", target: "framing" },
+  { source: "statusquo", target: "sunkcost" },
+
+  { source: "experiencing", target: "remembering" },
+  { source: "remembering", target: "peakend" },
+  { source: "remembering", target: "duration" },
+  { source: "peakend", target: "duration" },
+  { source: "system1", target: "remembering" },
+
+  { source: "system1", target: "wysiati" },
+  { source: "system1", target: "coherence" },
+  { source: "wysiati", target: "coherence" },
+  { source: "wysiati", target: "overconfidence" },
+  { source: "wysiati", target: "confirmation" },
+  { source: "coherence", target: "confirmation" },
+  { source: "smallnumbers", target: "represent" },
+  { source: "regression", target: "overconfidence" },
+  { source: "system1", target: "priming" },
+  { source: "lazysys2", target: "system2" },
+
+  { source: "lossaversion", target: "nudge" },
+  { source: "statusquo", target: "nudge" },
+  { source: "system1", target: "nudge" },
+  { source: "framing", target: "choicearch" },
+  { source: "nudge", target: "choicearch" },
+  { source: "prospect", target: "behaviorecon" },
+  { source: "planning", target: "premortem" },
+  { source: "overconfidence", target: "premortem" },
+  { source: "system2", target: "premortem" },
+];
+
+// ╔══════════════════════════════════════════════════════════════╗
+// ║  图谱渲染 (D3.js)                                           ║
+// ╚══════════════════════════════════════════════════════════════╝
+
+const graphArea = document.getElementById("graph-area");
+const graphWidth = () => graphArea.clientWidth;
+const graphHeight = () => graphArea.clientHeight;
+
+const svg = d3.select("#graph-area").append("svg")
+  .attr("width", graphWidth())
+  .attr("height", graphHeight());
+
+const defs = svg.append("defs");
+
+// 箭头 marker
+defs.append("marker")
+  .attr("id", "arrow").attr("viewBox", "0 -5 10 10")
+  .attr("refX", 22).attr("refY", 0)
+  .attr("markerWidth", 5).attr("markerHeight", 5)
+  .attr("orient", "auto")
+  .append("path").attr("d", "M0,-5L10,0L0,5").attr("fill", "#888");
+
+// 发光滤镜
+const glowFilter = defs.append("filter").attr("id", "node-glow").attr("x", "-50%").attr("y", "-50%").attr("width", "200%").attr("height", "200%");
+glowFilter.append("feGaussianBlur").attr("stdDeviation", "4").attr("result", "blur");
+glowFilter.append("feComposite").attr("in", "SourceGraphic").attr("in2", "blur").attr("operator", "over");
+
+// 粒子点 marker（用于高亮连线上的流动粒子）
+defs.append("circle").attr("id", "particle-dot").attr("r", 2.5).attr("fill", "#fff").attr("opacity", 0.85);
+
+const g = svg.append("g");
+
+// 粒子容器（用于高亮连线动画）
+const particleGroup = g.append("g").attr("class", "particles");
+
+const zoom = d3.zoom().scaleExtent([0.25, 3.5])
+  .on("zoom", (e) => g.attr("transform", e.transform));
+svg.call(zoom);
+
+let initialTransform;
+function resetTransform(anim = true) {
+  const t = d3.zoomIdentity.translate(graphWidth()/2, graphHeight()/2).scale(0.55);
+  initialTransform = t;
+  if (anim) svg.transition().duration(600).call(zoom.transform, t);
+  else svg.call(zoom.transform, t);
+}
+resetTransform(false);
+
+const simulation = d3.forceSimulation(nodes)
+  .force("link", d3.forceLink(links).id(d => d.id).distance(115))
+  .force("charge", d3.forceManyBody().strength(-350))
+  .force("center", d3.forceCenter(0, 0))
+  .force("collision", d3.forceCollide().radius(38))
+  .force("x", d3.forceX(0).strength(0.02))
+  .force("y", d3.forceY(0).strength(0.02));
+
+const link = g.append("g").selectAll("line").data(links).join("line")
+  .attr("class", "link")
+  .attr("stroke-width", d => {
+    if (d.source === "system1" || d.target === "system2") return 2;
+    if (d.source === "prospect" || d.target === "prospect") return 1.7;
+    return 1.1;
+  })
+  .attr("stroke", d => {
+    if (d.source === "system1" || d.target === "system1") return "#FF6B6B33";
+    if (d.source === "system2" || d.target === "system2") return "#FF6B6B33";
+    return "#555";
+  })
+  .attr("marker-end", "url(#arrow)");
+
+const node = g.append("g").selectAll("g").data(nodes).join("g")
+  .attr("class", "node")
+  .call(d3.drag()
+    .on("start", (e, d) => { if (!e.active) simulation.alphaTarget(0.3).restart(); d.fx = d.x; d.fy = d.y; })
+    .on("drag", (e, d) => { d.fx = e.x; d.fy = e.y; })
+    .on("end", (e, d) => { if (!e.active) simulation.alphaTarget(0); d.fx = null; d.fy = null; })
+  )
+  .on("click", (event, d) => { event.stopPropagation(); selectNode(d); })
+
+node.append("circle")
+  .attr("r", d => isMajor(d.id) ? 16 : 9)
+  .attr("fill", d => categories[d.cat].color)
+  .attr("stroke", d => categories[d.cat].color + "44")
+  .attr("stroke-width", d => isMajor(d.id) ? 4 : 2)
+  .attr("class", "node-circle")
+  .style("cursor", "pointer");
+
+node.filter(d => ["system1","system2","prospect"].includes(d.id))
+  .append("circle")
+  .attr("r", 24).attr("fill", "none")
+  .attr("stroke", d => categories[d.cat].color + "22")
+  .attr("stroke-width", 2);
+
+const label = g.append("g").selectAll("text").data(nodes).join("text")
+  .attr("class", "node-label")
+  .text(d => d.name)
+  .attr("dy", d => isMajor(d.id) ? 28 : 18)
+  .style("font-size", d => isMajor(d.id) ? "13px" : "10px")
+  .style("font-weight", d => isMajor(d.id) ? "600" : "400");
+
+// tick 处理器：位置更新 + 加载检测统一在此
+// ╔══════════════════════════════════════════════════════════════╗
+// ║  详情面板渲染                                               ║
+// ╚══════════════════════════════════════════════════════════════╝
+
+const panelEl = document.getElementById("detail-panel");
+const panelInner = document.getElementById("panel-inner");
+let selectedNode = null;
+
+function selectNode(d) {
+  selectedNode = d;
+  // 图谱高亮
+  highlightGraph(d);
+  // 渲染面板
+  renderDetailPanel(d);
+  // 打开面板
+  panelEl.classList.add("open");
+  document.getElementById("graph-area").classList.add("collapsed");
+  // 重新适应 SVG 尺寸
+  setTimeout(() => {
+    svg.attr("width", graphWidth()).attr("height", graphHeight());
+    // 把选中节点移到中间
+    if (d.x !== undefined) {
+      const t = d3.zoomIdentity.translate(graphWidth()/2, graphHeight()/2).scale(0.7).translate(-d.x, -d.y);
+      svg.transition().duration(500).call(zoom.transform, t);
+    }
+  }, 100);
+}
+
+function deselectNode() {
+  selectedNode = null;
+  clearGraphHighlight();
+  panelEl.classList.remove("open");
+  document.getElementById("graph-area").classList.remove("collapsed");
+  setTimeout(() => {
+    svg.attr("width", graphWidth()).attr("height", graphHeight());
+  }, 100);
+}
+
+function highlightGraph(d) {
+  const connectedIds = new Set([d.id]);
+  links.forEach(l => {
+    const sid = linkSourceId(l), tid = linkTargetId(l);
+    if (sid === d.id) connectedIds.add(tid);
+    if (tid === d.id) connectedIds.add(sid);
+  });
+
+  node.select(".node-circle")
+    .style("opacity", n => connectedIds.has(n.id) ? 1 : 0.12)
+    .attr("r", n => {
+      if (n.id === d.id) return isMajor(n.id) ? 22 : 14;
+      if (connectedIds.has(n.id)) return isMajor(n.id) ? 17 : 10;
+      return isMajor(n.id) ? 13 : 6;
+    })
+    .attr("stroke-width", n => n.id === d.id ? 5 : 1)
+    .attr("filter", n => n.id === d.id ? "url(#node-glow)" : null);
+
+  // 触发粒子动画
+  animateHighlightParticles(d);
+
+  link
+    .style("stroke-opacity", l => {
+      const sid = linkSourceId(l), tid = linkTargetId(l);
+      return (sid === d.id || tid === d.id) ? 0.8 : 0.03;
+    })
+    .attr("stroke", l => {
+      const sid = linkSourceId(l), tid = linkTargetId(l);
+      if (sid === d.id || tid === d.id) {
+        const other = sid === d.id ? tid : sid;
+        const n = nodes.find(x => x.id === other);
+        return n ? categories[n.cat].color : "#888";
+      }
+      return "#333";
+    })
+    .attr("stroke-width", l => {
+      const sid = linkSourceId(l), tid = linkTargetId(l);
+      return (sid === d.id || tid === d.id) ? 2.5 : 0.5;
+    });
+
+  label
+    .style("fill", n => {
+      if (n.id === d.id) return "#fff";
+      if (connectedIds.has(n.id)) return categories[n.cat].color;
+      return "#333";
+    })
+    .style("font-size", n => {
+      if (n.id === d.id) return isMajor(n.id) ? "15px" : "12px";
+      return "10px";
+    })
+    .style("font-weight", n => n.id === d.id ? "700" : (connectedIds.has(n.id) ? "600" : "400"));
+}
+
+// 辅助函数：从 link 数据中安全提取 source/target id（兼容字符串和对象两种形态）
+function linkSourceId(d) { return typeof d.source === "object" ? d.source.id : d.source; }
+function linkTargetId(d) { return typeof d.target === "object" ? d.target.id : d.target; }
+
+function getLinkStyle(d) {
+  const sid = linkSourceId(d), tid = linkTargetId(d);
+  const isSys = (sid === "system1" || sid === "system2" || tid === "system1" || tid === "system2");
+  const isPros = (sid === "prospect" || tid === "prospect");
+  return { opacity: 0.22, stroke: isSys ? "#FF6B6B33" : "#555", width: isSys ? 2 : (isPros ? 1.7 : 1.1) };
+}
+
+function clearGraphHighlight() {
+  // 清理粒子
+  if (particleTimer) clearInterval(particleTimer);
+  particleGroup.selectAll("*").transition().duration(200).attr("opacity", 0).remove();
+
+  link
+    .style("stroke-opacity", d => getLinkStyle(d).opacity)
+    .attr("stroke", d => getLinkStyle(d).stroke)
+    .attr("stroke-width", d => getLinkStyle(d).width);
+  node.select(".node-circle")
+    .style("opacity", 1)
+    .attr("r", n => isMajor(n.id) ? 16 : 9)
+    .attr("stroke-width", n => isMajor(n.id) ? 4 : 2)
+    .attr("filter", null);
+  label.style("fill", "#ccc")
+    .style("font-size", n => isMajor(n.id) ? "13px" : "10px")
+    .style("font-weight", n => isMajor(n.id) ? "600" : "400");
+}
+
+// 渲染右侧详情面板
+function renderDetailPanel(d) {
+  const cat = categories[d.cat];
+  const relatedIds = new Set();
+  links.forEach(l => {
+    const sid = typeof l.source === "object" ? l.source.id : l.source;
+    const tid = typeof l.target === "object" ? l.target.id : l.target;
+    if (sid === d.id) relatedIds.add(tid);
+    if (tid === d.id) relatedIds.add(sid);
+  });
+  const relatedNodes = Array.from(relatedIds).map(id => nodes.find(n => n.id === id)).filter(Boolean);
+
+  let html = "";
+
+  // Header
+  html += `<div class="panel-header">
+    <div class="panel-icon" style="background:${cat.color}22;color:${cat.color}">${cat.icon}</div>
+    <div class="panel-title-block">
+      <h2>${d.name}</h2>
+      <div class="en">${d.en}</div>
+    </div>
+  </div>`;
+
+  html += `<span class="panel-cat-tag" style="background:${cat.color}18;color:${cat.color};border:1px solid ${cat.color}33">${d.cat}</span>`;
+
+  // 概念概述
+  if (d.desc) {
+    html += `<div class="panel-section">
+      <h3><span class="icon">📋</span> 概念概述</h3>
+      <div class="desc-text">${d.desc}</div>
+    </div>`;
+  }
+
+  // 经典实验
+  if (d.experiments && d.experiments.length > 0) {
+    html += `<div class="panel-section">
+      <h3><span class="icon">🔬</span> 经典实验</h3>`;
+    d.experiments.forEach(e => {
+      html += `<div class="exp-card">
+        <div class="exp-title">${e.title}</div>
+        <div class="exp-body">${e.body}</div>
+      </div>`;
+    });
+    html += `</div>`;
+  }
+
+  // 生活实例
+  if (d.examples && d.examples.length > 0) {
+    html += `<div class="panel-section">
+      <h3><span class="icon">🌍</span> 生活实例</h3>
+      <ul class="example-list">`;
+    d.examples.forEach(ex => {
+      html += `<li><span class="dot">▸</span> ${ex}</li>`;
+    });
+    html += `</ul></div>`;
+  }
+
+  // 实践启示
+  if (d.implications) {
+    html += `<div class="panel-section">
+      <h3><span class="icon">💡</span> 实践启示</h3>
+      <div class="practice-tip">
+        <div class="tip-label">如何应用</div>
+        <div class="tip-text">${d.implications}</div>
+      </div>
+    </div>`;
+  }
+
+  // 关联概念
+  if (relatedNodes.length > 0) {
+    html += `<div class="panel-section">
+      <h3><span class="icon">🔗</span> 关联概念</h3>
+      <div class="related-tags">`;
+    relatedNodes.forEach(rn => {
+      const rc = categories[rn.cat];
+      html += `<span class="related-tag" style="border-color:${rc.color}33"
+        data-nid="${rn.id}"
+        title="${rn.en}">${rn.name}</span>`;
+    });
+    html += `</div></div>`;
+  }
+
+  // ── 练习题 ──
+  const quizList = nodeQuizMap[d.id];
+  if (quizList && quizList.length > 0) {
+    html += `<div class="panel-section quiz-block"><h3><span class="icon">📝</span> 练习题 (${quizList.length}题)</h3>`;
+    html += `<div class="quiz-score-bar"><span class="qs-label">正确率</span><div class="qs-fill-wrap"><div class="qs-fill" id="qzfill-${d.id}" style="width:0%;background:#555"></div></div><span class="qs-num" id="qznum-${d.id}">0/${quizList.length}</span></div>`;
+    quizList.forEach((qz, qi) => {
+      html += `<div class="quiz-question" id="qz-${d.id}-${qi}">
+        <div class="quiz-q-header">
+          <span class="quiz-q-type">${qz.type==="truefalse"?"判断题":qz.type==="scenario"?"场景题":"单选题"}</span>
+        </div>
+        <div class="quiz-q-text">${qi+1}. ${qz.q}</div>`;
+      if (qz.type === "truefalse") {
+        html += `<div class="quiz-tf-row">
+          <div class="quiz-tf-btn" data-qid="${d.id}" data-qi="${qi}" data-val="0" onclick="quizSelect(this,'${d.id}',${qi},0)">✅ 正确</div>
+          <div class="quiz-tf-btn" data-qid="${d.id}" data-qi="${qi}" data-val="1" onclick="quizSelect(this,'${d.id}',${qi},1)">❌ 错误</div>
+        </div>`;
+      } else {
+        html += `<div class="quiz-options">`;
+        qz.opts.forEach((opt, oi) => {
+          html += `<div class="quiz-opt" data-qid="${d.id}" data-qi="${qi}" data-val="${oi}" onclick="quizSelect(this,'${d.id}',${qi},${oi})"><span class="qz-letter">${"ABCD"[oi]}</span>${opt}</div>`;
+        });
+        html += `</div>`;
+      }
+      html += `<div class="quiz-feedback" id="qzfb-${d.id}-${qi}"><div class="qz-fb-label"></div><div class="qz-fb-text"></div></div>
+        <button class="quiz-submit" id="qzbtn-${d.id}-${qi}" disabled onclick="quizSubmit('${d.id}',${qi})">提交答案</button>
+      </div>`;
+    });
+    html += `</div>`;
+  }
+
+  panelInner.innerHTML = html;
+
+  // 绑定关联标签的点击（使用 data-nid 属性，避免解析 onclick 字符串）
+  panelInner.querySelectorAll(".related-tag").forEach(el => {
+    el.addEventListener("click", function() {
+      const nid = this.getAttribute("data-nid");
+      if (nid) navigateToNode(nid);
+    });
+  });
+
+  // 恢复已做过的题目的状态
+  restoreQuizState(d.id);
+}
+
+function navigateToNode(nid) {
+  const d = nodes.find(n => n.id === nid);
+  if (d) selectNode(d);
+}
+
+// ╔══════════════════════════════════════════════════════════════╗
+// ║  练习题交互                                                  ║
+// ╚══════════════════════════════════════════════════════════════╝
+
+// 全局答题记录: { "nodeId-qi": { selected: val, correct: bool } }
+const quizState = {};
+
+function quizSelect(el, nodeId, qi, val) {
+  // 使用 closest 精确定位当前题目容器，避免跨题目污染
+  const container = el.closest('.quiz-tf-row, .quiz-options');
+  if (container) {
+    container.querySelectorAll(".quiz-opt, .quiz-tf-btn").forEach(c => c.classList.remove("selected"));
+  }
+  // 选中当前
+  el.classList.add("selected");
+  // 启用提交按钮
+  const btn = document.getElementById(`qzbtn-${nodeId}-${qi}`);
+  if (btn) { btn.disabled = false; btn.textContent = "提交答案"; }
+}
+
+function quizSubmit(nodeId, qi) {
+  const key = `${nodeId}-${qi}`;
+  if (quizState[key] && quizState[key].submitted) return; // 已提交过
+
+  const qz = (nodeQuizMap[nodeId] || [])[qi];
+  if (!qz) return;
+
+  // 找选中的选项
+  let selectedVal = null;
+  const container = document.getElementById(`qz-${nodeId}-${qi}`);
+  if (!container) return;
+  const selected = container.querySelector(".quiz-opt.selected, .quiz-tf-btn.selected");
+  if (!selected) return;
+  selectedVal = parseInt(selected.getAttribute("data-val"));
+
+  const isCorrect = selectedVal === qz.ans;
+  quizState[key] = { selected: selectedVal, correct: isCorrect, submitted: true };
+
+  // 视觉反馈
+  if (qz.type === "truefalse") {
+    container.querySelectorAll(".quiz-tf-btn").forEach(b => {
+      b.classList.add("locked");
+      const v = parseInt(b.getAttribute("data-val"));
+      if (v === qz.ans) b.classList.add("correct");
+      if (v === selectedVal && !isCorrect) b.classList.add("wrong");
+    });
+  } else {
+    container.querySelectorAll(".quiz-opt").forEach(o => {
+      o.classList.add("locked");
+      const v = parseInt(o.getAttribute("data-val"));
+      if (v === qz.ans) o.classList.add("correct");
+      if (v === selectedVal && !isCorrect) o.classList.add("wrong");
+    });
+  }
+
+  // 显示反馈
+  const fb = document.getElementById(`qzfb-${nodeId}-${qi}`);
+  if (fb) {
+    fb.classList.add("show", isCorrect ? "correct" : "wrong");
+    fb.querySelector(".qz-fb-label").textContent = isCorrect ? "✅ 正确！" : "❌ 错误";
+    fb.querySelector(".qz-fb-text").textContent = qz.exp;
+  }
+
+  // 禁用提交按钮
+  const btn = document.getElementById(`qzbtn-${nodeId}-${qi}`);
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = isCorrect ? "✓ 已答对" : "✗ 已答错";
+    btn.classList.add("done");
+  }
+
+  updateQuizScore(nodeId);
+  updateGlobalScore();
+  updateCategoryMastery();
+
+  // 检查当前节点是否全部答对 → 庆祝
+  const allQz = nodeQuizMap[nodeId] || [];
+  const allCorrect = allQz.every((_, qi) => {
+    const k = `${nodeId}-${qi}`;
+    return quizState[k] && quizState[k].correct;
+  });
+  if (allCorrect && allQz.length > 0) {
+    const panelInner = document.getElementById("panel-inner");
+    if (panelInner) {
+      panelInner.classList.add("panel-celebrate");
+      setTimeout(() => panelInner.classList.remove("panel-celebrate"), 1800);
+    }
+  }
+}
+
+// ── 全局得分追踪 ──
+function updateGlobalScore() {
+  let totalCorrect = 0, totalAttempted = 0;
+  Object.keys(nodeQuizMap).forEach(nodeId => {
+    (nodeQuizMap[nodeId] || []).forEach((_, qi) => {
+      const k = `${nodeId}-${qi}`;
+      if (quizState[k] && quizState[k].submitted) {
+        totalAttempted++;
+        if (quizState[k].correct) totalCorrect++;
+      }
+    });
+  });
+
+  const gs = document.getElementById("global-score");
+  if (totalAttempted === 0) {
+    gs.classList.remove("visible");
+    return;
+  }
+  gs.classList.add("visible");
+
+  const pct = Math.round(totalCorrect / totalAttempted * 100);
+  document.getElementById("gs-correct").textContent = totalCorrect;
+  document.getElementById("gs-total").textContent = totalAttempted;
+  document.getElementById("gs-pct").textContent = pct + "%";
+
+  // 更新环形进度条
+  const circle = document.getElementById("gs-progress");
+  const circumference = 2 * Math.PI * 15.5; // r=15.5
+  circle.setAttribute("stroke-dasharray", `${circumference * pct / 100} ${circumference}`);
+  circle.setAttribute("stroke", pct >= 80 ? "#4ecdc4" : pct >= 50 ? "#FFEAA7" : "#ff6b6b");
+}
+
+// ── 分类掌握度：在图例中显示每个分类的正确率 ──
+function updateCategoryMastery() {
+  const catStats = {};
+  // 初始化
+  Object.keys(categories).forEach(c => { catStats[c] = { correct: 0, total: 0 }; });
+
+  Object.keys(nodeQuizMap).forEach(nodeId => {
+    const node = nodes.find(n => n.id === nodeId);
+    if (!node) return;
+    const cat = node.cat;
+    (nodeQuizMap[nodeId] || []).forEach((_, qi) => {
+      const k = `${nodeId}-${qi}`;
+      if (quizState[k] && quizState[k].submitted) {
+        catStats[cat].total++;
+        if (quizState[k].correct) catStats[cat].correct++;
+      }
+    });
+  });
+
+  document.querySelectorAll("#legend .legend-item").forEach(item => {
+    const cat = item.getAttribute("data-cat");
+    const countEl = item.querySelector(".legend-count");
+    const stats = catStats[cat] || { correct: 0, total: 0 };
+    if (stats.total > 0) {
+      const pct = Math.round(stats.correct / stats.total * 100);
+      const color = pct >= 80 ? "#4ecdc4" : pct >= 40 ? "#FFEAA7" : "#888";
+      countEl.innerHTML = ` · <span style="color:${color};font-weight:600">${stats.correct}/${stats.total}</span>`;
+    }
+  });
+}
+
+function updateQuizScore(nodeId) {
+  const qzList = nodeQuizMap[nodeId] || [];
+  let correct = 0;
+  qzList.forEach((qz, qi) => {
+    const key = `${nodeId}-${qi}`;
+    if (quizState[key] && quizState[key].correct) correct++;
+  });
+  const total = qzList.length;
+  const pct = total > 0 ? Math.round(correct/total*100) : 0;
+
+  const fill = document.getElementById(`qzfill-${nodeId}`);
+  const num = document.getElementById(`qznum-${nodeId}`);
+  if (fill) {
+    fill.style.width = pct + "%";
+    fill.style.background = pct >= 100 ? "#4ecdc4" : pct >= 50 ? "#FFEAA7" : "#ff6b6b";
+  }
+  if (num) num.textContent = `${correct}/${total}`;
+}
+
+function restoreQuizState(nodeId) {
+  const qzList = nodeQuizMap[nodeId] || [];
+  qzList.forEach((qz, qi) => {
+    const key = `${nodeId}-${qi}`;
+    const st = quizState[key];
+    if (!st || !st.submitted) return;
+
+    const container = document.getElementById(`qz-${nodeId}-${qi}`);
+    if (!container) return;
+
+    // 恢复选择状态
+    if (qz.type === "truefalse") {
+      container.querySelectorAll(".quiz-tf-btn").forEach(b => {
+        b.classList.add("locked");
+        const v = parseInt(b.getAttribute("data-val"));
+        if (v === qz.ans) b.classList.add("correct");
+        if (v === st.selected && !st.correct) b.classList.add("wrong");
+      });
+    } else {
+      container.querySelectorAll(".quiz-opt").forEach(o => {
+        o.classList.add("locked");
+        const v = parseInt(o.getAttribute("data-val"));
+        if (v === qz.ans) o.classList.add("correct");
+        if (v === st.selected && !st.correct) o.classList.add("wrong");
+      });
+    }
+
+    // 恢复反馈
+    const fb = document.getElementById(`qzfb-${nodeId}-${qi}`);
+    if (fb) {
+      fb.classList.add("show", st.correct ? "correct" : "wrong");
+      fb.querySelector(".qz-fb-label").textContent = st.correct ? "✅ 正确！" : "❌ 错误";
+      fb.querySelector(".qz-fb-text").textContent = qz.exp;
+    }
+
+    // 恢复按钮
+    const btn = document.getElementById(`qzbtn-${nodeId}-${qi}`);
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = st.correct ? "✓ 已答对" : "✗ 已答错";
+      btn.classList.add("done");
+    }
+  });
+  updateQuizScore(nodeId);
+}
+
+// ╔══════════════════════════════════════════════════════════════╗
+// ║  交互事件                                                   ║
+// ╚══════════════════════════════════════════════════════════════╝
+
+// 关闭面板
+document.getElementById("panel-close").addEventListener("click", deselectNode);
+
+// 键盘
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    if (selectedNode) deselectNode();
+    document.getElementById("search-input").value = "";
+    document.getElementById("search-input").blur();
+  }
+  if ((e.key === "0" || e.key === "r") && !e.ctrlKey && !e.metaKey) {
+    if (selectedNode) deselectNode();
+    resetTransform(true);
+  }
+});
+
+// ╔══════════════════════════════════════════════════════════════╗
+// ║  搜索（下拉建议 + 多结果循环）                              ║
+// ╚══════════════════════════════════════════════════════════════╝
+
+let searchMatches = [], searchIndex = 0;
+const searchInput = document.getElementById("search-input");
+const searchDropdown = document.getElementById("search-dropdown");
+
+function renderSearchDropdown(matches, focusIdx) {
+  if (matches.length === 0) {
+    searchDropdown.classList.remove("open");
+    searchDropdown.innerHTML = "";
+    return;
+  }
+  let html = "";
+  matches.forEach((n, i) => {
+    const c = categories[n.cat];
+    html += `<div class="search-drop-item${i === focusIdx ? ' focus' : ''}" data-nid="${n.id}">
+      <span class="sd-dot" style="background:${c.color}"></span>${n.name}
+      <span class="sd-cat">${n.cat}</span>
+    </div>`;
+  });
+  searchDropdown.innerHTML = html;
+  searchDropdown.classList.add("open");
+
+  // 绑定点击
+  searchDropdown.querySelectorAll(".search-drop-item").forEach(el => {
+    el.addEventListener("click", () => {
+      const nid = el.getAttribute("data-nid");
+      const n = nodes.find(x => x.id === nid);
+      if (n) { selectNode(n); closeSearchDropdown(); }
+    });
+  });
+}
+
+function closeSearchDropdown() {
+  searchDropdown.classList.remove("open");
+  searchDropdown.innerHTML = "";
+}
+
+function doSearch(q) {
+  searchMatches = nodes.filter(n =>
+    n.name.includes(q) || n.en.toLowerCase().includes(q) ||
+    n.desc.includes(q) || n.cat.includes(q)
+  );
+  searchIndex = 0;
+  if (searchMatches.length > 0) {
+    selectNode(searchMatches[0]);
+    renderSearchDropdown(searchMatches, 0);
+  } else if (q.length > 0) {
+    closeSearchDropdown();
+    searchInput.style.borderColor = "rgba(255,107,107,0.5)";
+    setTimeout(() => { searchInput.style.borderColor = ""; }, 800);
+  } else {
+    closeSearchDropdown();
+  }
+}
+
+searchInput.addEventListener("input", (e) => {
+  const q = e.target.value.trim().toLowerCase();
+  if (!q) { searchMatches = []; searchIndex = 0; closeSearchDropdown(); return; }
+  doSearch(q);
+});
+
+searchInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && searchMatches.length > 1) {
+    e.preventDefault();
+    searchIndex = (searchIndex + 1) % searchMatches.length;
+    selectNode(searchMatches[searchIndex]);
+    renderSearchDropdown(searchMatches, searchIndex);
+  }
+  if (e.key === "ArrowDown" && searchMatches.length > 1) {
+    e.preventDefault();
+    searchIndex = (searchIndex + 1) % searchMatches.length;
+    selectNode(searchMatches[searchIndex]);
+    renderSearchDropdown(searchMatches, searchIndex);
+  }
+  if (e.key === "ArrowUp" && searchMatches.length > 1) {
+    e.preventDefault();
+    searchIndex = (searchIndex - 1 + searchMatches.length) % searchMatches.length;
+    selectNode(searchMatches[searchIndex]);
+    renderSearchDropdown(searchMatches, searchIndex);
+  }
+  if (e.key === "Escape") {
+    closeSearchDropdown();
+    searchInput.blur();
+  }
+});
+
+// 点击搜索框外部关闭下拉
+document.addEventListener("click", (e) => {
+  if (!e.target.closest("#search-box")) closeSearchDropdown();
+});
+
+// ╔══════════════════════════════════════════════════════════════╗
+// ║  图例点击：高亮同类所有节点                                ║
+// ╚══════════════════════════════════════════════════════════════╝
+
+let legendActiveCat = null;
+
+// 初始化图例计数
+document.querySelectorAll("#legend .legend-item").forEach(item => {
+  const cat = item.getAttribute("data-cat");
+  const count = nodes.filter(n => n.cat === cat).length;
+  item.querySelector(".legend-count").textContent = count;
+});
+
+document.querySelectorAll("#legend .legend-item").forEach(item => {
+  item.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const cat = item.getAttribute("data-cat");
+
+    // 切换：再次点击同一类别取消高亮
+    if (legendActiveCat === cat) {
+      legendActiveCat = null;
+      document.querySelectorAll("#legend .legend-item").forEach(el => el.classList.remove("active"));
+      clearGraphHighlight();
+      if (selectedNode) {
+        // 恢复当前选中节点的高亮
+        highlightGraph(selectedNode);
+      }
+      return;
+    }
+
+    legendActiveCat = cat;
+    document.querySelectorAll("#legend .legend-item").forEach(el => {
+      el.classList.toggle("active", el.getAttribute("data-cat") === cat);
+    });
+
+    // 高亮该类别的所有节点
+    const catNodeIds = new Set(nodes.filter(n => n.cat === cat).map(n => n.id));
+
+    node.select(".node-circle")
+      .style("opacity", n => catNodeIds.has(n.id) ? 1 : 0.1)
+      .attr("r", n => catNodeIds.has(n.id) ? (isMajor(n.id) ? 18 : 11) : (isMajor(n.id) ? 10 : 5))
+      .attr("stroke-width", n => catNodeIds.has(n.id) ? 3 : 0.5);
+
+    link
+      .style("stroke-opacity", l => {
+        const sid = linkSourceId(l), tid = linkTargetId(l);
+        return (catNodeIds.has(sid) || catNodeIds.has(tid)) ? 0.5 : 0.02;
+      })
+      .attr("stroke", l => {
+        const sid = linkSourceId(l), tid = linkTargetId(l);
+        if (catNodeIds.has(sid) || catNodeIds.has(tid)) {
+          return categories[cat].color + "88";
+        }
+        return "#222";
+      })
+      .attr("stroke-width", l => {
+        const sid = linkSourceId(l), tid = linkTargetId(l);
+        return (catNodeIds.has(sid) || catNodeIds.has(tid)) ? 1.8 : 0.4;
+      });
+
+    label
+      .style("fill", n => catNodeIds.has(n.id) ? categories[n.cat].color : "#2a2a2a")
+      .style("font-size", n => catNodeIds.has(n.id) ? (isMajor(n.id) ? "13px" : "11px") : "9px")
+      .style("font-weight", n => catNodeIds.has(n.id) ? "600" : "400");
+
+    // 关闭面板
+    if (selectedNode) {
+      selectedNode = null;
+      panelEl.classList.remove("open");
+      document.getElementById("graph-area").classList.remove("collapsed");
+      setTimeout(() => { svg.attr("width", graphWidth()).attr("height", graphHeight()); }, 100);
+    }
+  });
+});
+
+// 点击图谱空白处取消图例高亮
+svg.on("click", () => {
+  if (legendActiveCat) {
+    legendActiveCat = null;
+    document.querySelectorAll("#legend .legend-item").forEach(el => el.classList.remove("active"));
+    clearGraphHighlight();
+    if (selectedNode) highlightGraph(selectedNode);
+  }
+  if (selectedNode) deselectNode();
+});
+
+// ╔══════════════════════════════════════════════════════════════╗
+// ║  重置按钮                                                   ║
+// ╚══════════════════════════════════════════════════════════════╝
+
+document.getElementById("reset-btn").addEventListener("click", () => {
+  if (selectedNode) deselectNode();
+  if (legendActiveCat) {
+    legendActiveCat = null;
+    document.querySelectorAll("#legend .legend-item").forEach(el => el.classList.remove("active"));
+    clearGraphHighlight();
+  }
+  closeSearchDropdown();
+  searchInput.value = "";
+  searchMatches = [];
+  resetTransform(true);
+});
+
+// ╔══════════════════════════════════════════════════════════════╗
+// ║  加载动画（多重容错机制）                                    ║
+// ╚══════════════════════════════════════════════════════════════╝
+
+const loadingOverlay = document.getElementById("loading-overlay");
+
+// 容错1：点击任意位置跳过加载
+loadingOverlay.addEventListener("click", () => hideLoading());
+
+// 容错2：5 秒安全超时，无论如何都隐藏
+let safetyTimer = setTimeout(() => {
+  console.warn("⚠ 加载超时，强制显示图谱");
+  hideLoading();
+}, 5000);
+
+function hideLoading() {
+  if (safetyTimer) { clearTimeout(safetyTimer); safetyTimer = null; }
+  if (loadChecked) return; // 已经处理过
+  loadChecked = true;
+  // 让所有节点立即可见
+  node.each(function() { this.classList.add("visible"); });
+  loadingOverlay.classList.add("hidden");
+  // 加载完成后自动展示 system1
+  setTimeout(() => {
+    const s1 = nodes.find(n => n.id === "system1");
+    if (s1 && !selectedNode) selectNode(s1);
+  }, 400);
+}
+
+// tick：统一处理位置更新 + 加载检测
+let loadChecked = false;
+simulation.on("tick", () => {
+  try {
+    // ★ 每次 tick 必须更新节点和连线位置
+    link.attr("x1", d => d.source.x).attr("y1", d => d.source.y)
+        .attr("x2", d => d.target.x).attr("y2", d => d.target.y);
+    node.attr("transform", d => `translate(${d.x},${d.y})`);
+    label.attr("x", d => d.x).attr("y", d => d.y);
+  } catch(e) {
+    console.error("tick 位置更新失败:", e);
+  }
+
+  // 仿真稳定后淡入节点
+  if (!loadChecked && simulation.alpha() < 0.08) {
+    loadChecked = true;
+    if (safetyTimer) { clearTimeout(safetyTimer); safetyTimer = null; }
+    node.each(function(d, i) {
+      setTimeout(() => { this.classList.add("visible"); }, i * 25);
+    });
+    setTimeout(() => {
+      loadingOverlay.classList.add("hidden");
+      setTimeout(() => {
+        const s1 = nodes.find(n => n.id === "system1");
+        if (s1 && !selectedNode) selectNode(s1);
+      }, 600);
+    }, nodes.length * 25 + 200);
+  }
+});
+
+// ╔══════════════════════════════════════════════════════════════╗
+// ║  悬停效果 + Tooltip + 粒子动画                              ║
+// ╚══════════════════════════════════════════════════════════════╝
+
+const tooltip = document.getElementById("graph-tooltip");
+const tooltipName = tooltip.querySelector(".tt-name");
+const tooltipEn = tooltip.querySelector(".tt-en");
+let particleTimer = null;
+
+function showTooltip(event, d) {
+  tooltipName.textContent = d.name;
+  tooltipEn.textContent = d.en;
+  tooltip.classList.add("show");
+  const rect = graphArea.getBoundingClientRect();
+  tooltip.style.left = (event.clientX - rect.left) + "px";
+  tooltip.style.top = (event.clientY - rect.top) + "px";
+}
+
+function hideTooltip() {
+  tooltip.classList.remove("show");
+}
+
+function spawnParticles(sourceNode, targetNode, color) {
+  // 沿连线生成流动粒子
+  const count = 3;
+  for (let i = 0; i < count; i++) {
+    setTimeout(() => {
+      const particle = particleGroup.append("use")
+        .attr("href", "#particle-dot")
+        .attr("fill", color || "#fff")
+        .attr("opacity", 0)
+        .attr("x", sourceNode.x).attr("y", sourceNode.y);
+
+      particle.transition().duration(600 + i * 200)
+        .attrTween("transform", () => {
+          return t => {
+            const x = sourceNode.x + (targetNode.x - sourceNode.x) * t;
+            const y = sourceNode.y + (targetNode.y - sourceNode.y) * t;
+            return `translate(${x - sourceNode.x},${y - sourceNode.y})`;
+          };
+        })
+        .attr("opacity", 0.9)
+        .transition().duration(200)
+        .attr("opacity", 0)
+        .remove();
+    }, i * 150);
+  }
+}
+
+function animateHighlightParticles(d) {
+  particleGroup.selectAll("*").remove();
+  if (particleTimer) clearInterval(particleTimer);
+
+  const connectedLinks = links.filter(l => {
+    const sid = linkSourceId(l), tid = linkTargetId(l);
+    return sid === d.id || tid === d.id;
+  });
+
+  // 初始生成一轮粒子
+  connectedLinks.forEach(l => {
+    const sid = linkSourceId(l), tid = linkTargetId(l);
+    const targetId = sid === d.id ? tid : sid;
+    const targetNode = nodes.find(n => n.id === targetId);
+    if (targetNode) {
+      spawnParticles(d, targetNode, categories[d.cat].color);
+    }
+  });
+
+  // 持续生成粒子
+  particleTimer = setInterval(() => {
+    if (!selectedNode || selectedNode.id !== d.id) {
+      clearInterval(particleTimer);
+      particleGroup.selectAll("*").transition().duration(300).attr("opacity", 0).remove();
+      return;
+    }
+    if (connectedLinks.length === 0) return;
+    const l = connectedLinks[Math.floor(Math.random() * connectedLinks.length)];
+    const sid = linkSourceId(l), tid = linkTargetId(l);
+    const targetId = sid === d.id ? tid : sid;
+    const targetNode = nodes.find(n => n.id === targetId);
+    if (targetNode) spawnParticles(d, targetNode, categories[d.cat].color);
+  }, 800);
+}
+
+node.on("mouseenter", function(event, d) {
+  if (selectedNode || legendActiveCat) return;
+  d3.select(this).select(".node-circle").transition().duration(150)
+    .attr("r", n => isMajor(n.id) ? 20 : 12)
+    .attr("filter", "url(#node-glow)");
+  showTooltip(event, d);
+});
+
+node.on("mousemove", function(event, d) {
+  if (selectedNode || legendActiveCat) return;
+  showTooltip(event, d);
+});
+
+node.on("mouseleave", function(event, d) {
+  if (selectedNode || legendActiveCat) return;
+  d3.select(this).select(".node-circle").transition().duration(150)
+    .attr("r", n => isMajor(n.id) ? 16 : 9)
+    .attr("filter", null);
+  hideTooltip();
+});
+
+// 响应式：窗口缩放时更新 SVG 尺寸并重新居中
+let resizeTimer;
+window.addEventListener("resize", () => {
+  svg.attr("width", graphWidth()).attr("height", graphHeight());
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    if (!selectedNode && !legendActiveCat) {
+      const t = d3.zoomIdentity.translate(graphWidth()/2, graphHeight()/2).scale(0.55);
+      svg.transition().duration(300).call(zoom.transform, t);
+    }
+  }, 200);
+});
+</script>
+</body>
+</html>
