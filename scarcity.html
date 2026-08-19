@@ -1,0 +1,2434 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>《稀缺》知识图谱 — Scarcity</title>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+:root {
+  --bg: #0f0f1a;
+  --panel-bg: #151528;
+  --border: rgba(255,255,255,0.08);
+  --text: #e0e0e0;
+  --text-dim: #999;
+  --text-bright: #fff;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  overflow: hidden;
+  height: 100vh;
+}
+
+/* 背景微弱点阵纹理 */
+body::before {
+  content: ""; position: fixed; inset: 0; z-index: 0; pointer-events: none;
+  background-image: radial-gradient(circle, rgba(255,255,255,0.03) 1px, transparent 1px);
+  background-size: 24px 24px;
+}
+
+/* ── 悬浮提示 Tooltip ── */
+#graph-tooltip {
+  position: absolute; z-index: 20;
+  pointer-events: none; opacity: 0;
+  background: rgba(20,20,40,0.92); backdrop-filter: blur(10px);
+  border: 1px solid rgba(255,255,255,0.15);
+  border-radius: 8px; padding: 6px 10px;
+  font-size: 0.68rem; color: #eee; white-space: nowrap;
+  transform: translate(-50%, -130%);
+  transition: opacity 0.15s ease;
+}
+#graph-tooltip.show { opacity: 1; }
+#graph-tooltip .tt-en { font-size: 0.6rem; color: #888; margin-top: 1px; }
+
+/* ── 主布局 ── */
+#app {
+  display: flex;
+  width: 100vw;
+  height: 100vh;
+}
+
+#graph-area {
+  flex: 1;
+  position: relative;
+  min-width: 0;
+  transition: flex 0.4s cubic-bezier(0.25, 0.8, 0.25, 1.2);
+}
+
+#graph-area.collapsed {
+  flex: 0.55;
+}
+
+svg { width: 100%; height: 100%; }
+
+/* ── 顶部标题栏 ── */
+#header {
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  padding: 14px 20px;
+  background: linear-gradient(180deg, rgba(15,15,26,0.96) 60%, rgba(15,15,26,0) 100%);
+  z-index: 10;
+  pointer-events: none;
+}
+
+#header h1 {
+  font-size: 1.25rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #fff;
+}
+
+#header .subtitle {
+  font-size: 0.72rem;
+  color: #8888aa;
+  margin-top: 2px;
+}
+
+/* ── 图例 ── */
+#legend {
+  position: absolute;
+  bottom: 20px; left: 20px;
+  background: rgba(20,20,40,0.85);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 12px 16px;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  max-width: 440px;
+}
+.legend-item {
+  display: flex; align-items: center; gap: 6px; font-size: 0.7rem; color: #ccc;
+  padding: 4px 8px; border-radius: 6px; cursor: pointer;
+  transition: all 0.2s; border: 1px solid transparent;
+}
+.legend-item:hover { background: rgba(255,255,255,0.06); color: #fff; }
+.legend-item.active { background: rgba(255,255,255,0.08); border-color: rgba(255,255,255,0.2); color: #fff; }
+.legend-count { font-size: 0.6rem; color: #666; margin-left: 2px; }
+.legend-dot { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; }
+
+/* ── 搜索框 + 下拉 ── */
+#search-box {
+  position: absolute;
+  top: 80px; right: 16px;
+  z-index: 10;
+}
+#search-input {
+  background: rgba(20,20,40,0.85);
+  backdrop-filter: blur(12px);
+  border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 8px;
+  padding: 7px 12px;
+  color: #e0e0e0;
+  font-size: 0.8rem;
+  width: 220px;
+  outline: none;
+  transition: border-color 0.3s;
+}
+#search-input:focus { border-color: rgba(100,140,255,0.5); }
+#search-input::placeholder { color: #666; }
+
+#search-dropdown {
+  position: absolute; top: 100%; left: 0; right: 0;
+  background: rgba(20,20,40,0.95);
+  backdrop-filter: blur(16px);
+  border: 1px solid rgba(255,255,255,0.1);
+  border-radius: 0 0 8px 8px;
+  max-height: 0; overflow: hidden;
+  transition: max-height 0.25s ease, border-color 0.25s;
+}
+#search-dropdown.open { max-height: 260px; border-top: none; overflow-y: auto; }
+#search-dropdown::-webkit-scrollbar { width: 4px; }
+#search-dropdown::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 2px; }
+
+.search-drop-item {
+  padding: 8px 12px; font-size: 0.72rem; color: #bbb; cursor: pointer;
+  display: flex; align-items: center; gap: 8px;
+  transition: background 0.15s; border-bottom: 1px solid rgba(255,255,255,0.03);
+}
+.search-drop-item:hover, .search-drop-item.focus { background: rgba(255,255,255,0.06); color: #fff; }
+.search-drop-item .sd-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; }
+.search-drop-item .sd-cat { font-size: 0.58rem; color: #666; margin-left: auto; }
+
+/* ── 重置按钮 ── */
+#reset-btn {
+  position: absolute; top: 14px; right: 16px; z-index: 10;
+  width: 34px; height: 34px; border-radius: 50%;
+  border: 1px solid rgba(255,255,255,0.1);
+  background: rgba(20,20,40,0.7); backdrop-filter: blur(8px);
+  color: #888; font-size: 1rem; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+  transition: all 0.2s;
+}
+#reset-btn:hover { background: rgba(255,255,255,0.1); color: #fff; border-color: rgba(255,255,255,0.2); }
+
+/* ── 加载动画 ── */
+#loading-overlay {
+  position: absolute; inset: 0; z-index: 100;
+  background: var(--bg);
+  display: flex; align-items: center; justify-content: center;
+  transition: opacity 0.5s ease; pointer-events: all;
+}
+#loading-overlay.hidden { opacity: 0; pointer-events: none; }
+.loading-pulse {
+  width: 8px; height: 8px; border-radius: 50%;
+  background: #648cff; animation: pulse 1.2s ease-in-out infinite;
+}
+@keyframes pulse {
+  0%, 100% { transform: scale(1); opacity: 0.4; }
+  50% { transform: scale(2.5); opacity: 1; }
+}
+
+/* 节点入场动画 */
+.node { opacity: 0; }
+.node.visible { opacity: 1; transition: opacity 0.4s ease; }
+
+/* ── 全局答题得分 ── */
+#global-score {
+  position: absolute; bottom: 60px; left: 20px; z-index: 10;
+  background: rgba(20,20,40,0.85); backdrop-filter: blur(12px);
+  border: 1px solid rgba(255,255,255,0.08);
+  border-radius: 12px; padding: 10px 16px;
+  display: flex; align-items: center; gap: 12px;
+  font-size: 0.72rem; color: #ccc;
+  opacity: 0; transform: translateY(8px);
+  transition: all 0.35s ease;
+}
+#global-score.visible { opacity: 1; transform: translateY(0); }
+#global-score .gs-ring {
+  width: 36px; height: 36px; border-radius: 50%; position: relative;
+  display: flex; align-items: center; justify-content: center;
+}
+#global-score .gs-ring svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); }
+#global-score .gs-ring .gs-inner {
+  font-size: 0.7rem; font-weight: 700; color: #fff;
+}
+#global-score .gs-info { line-height: 1.4; }
+#global-score .gs-info .gs-label { font-size: 0.6rem; color: #777; }
+#global-score .gs-info .gs-detail { font-size: 0.68rem; }
+
+/* ── 庆祝脉冲 ── */
+@keyframes celebratePulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(78,205,196,0.4); }
+  50% { box-shadow: 0 0 0 12px rgba(78,205,196,0); }
+}
+.panel-celebrate {
+  animation: celebratePulse 0.6s ease-out 3;
+}
+
+/* ── 分类掌握度指示 ── */
+.legend-mastery {
+  width: 4px; height: 4px; border-radius: 50%;
+  display: inline-block; margin-left: 2px;
+  transition: all 0.3s;
+}
+
+/* ── 操作提示 ── */
+#hint {
+  position: absolute;
+  bottom: 20px; right: 20px;
+  font-size: 0.65rem;
+  color: #555;
+  z-index: 10;
+  text-align: right;
+  line-height: 1.8;
+}
+#hint kbd {
+  display: inline-block; font-size: 0.6rem; padding: 1px 5px;
+  border-radius: 3px; background: rgba(255,255,255,0.06);
+  border: 1px solid rgba(255,255,255,0.1);
+  font-family: inherit; color: #777;
+}
+
+/* ── SVG 元素 ── */
+.node-label {
+  font-size: 10px;
+  pointer-events: none;
+  text-anchor: middle;
+  fill: #ccc;
+  text-shadow: 0 1px 3px rgba(0,0,0,0.7);
+}
+.node-label.hl { fill: #fff; font-weight: 600; }
+.link {
+  stroke-opacity: 0.22;
+  stroke: #555;
+  transition: stroke-opacity 0.35s, stroke 0.35s, stroke-width 0.35s;
+}
+.link.hl { stroke-opacity: 0.7; }
+
+/* ═══════════════════════════════════════════
+   右侧详情面板
+   ═══════════════════════════════════════════ */
+#detail-panel {
+  width: 0;
+  overflow: hidden;
+  background: var(--panel-bg);
+  border-left: 1px solid var(--border);
+  transition: width 0.4s cubic-bezier(0.25, 0.8, 0.25, 1.2);
+  display: flex;
+  flex-direction: column;
+  position: relative;
+}
+
+#detail-panel.open {
+  width: 460px;
+}
+
+#panel-inner {
+  width: 460px;
+  height: 100%;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 24px;
+  opacity: 0;
+  transition: opacity 0.25s ease 0.15s;
+}
+
+#detail-panel.open #panel-inner {
+  opacity: 1;
+}
+
+/* 面板滚动条 */
+#panel-inner::-webkit-scrollbar { width: 5px; }
+#panel-inner::-webkit-scrollbar-track { background: transparent; }
+#panel-inner::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.1); border-radius: 3px; }
+
+/* 关闭按钮 */
+#panel-close {
+  position: absolute;
+  top: 16px; right: 16px;
+  width: 32px; height: 32px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: rgba(255,255,255,0.05);
+  color: #999;
+  font-size: 1rem;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 5;
+  transition: all 0.2s;
+}
+#panel-close:hover { background: rgba(255,255,255,0.12); color: #fff; }
+
+/* 面板内容 */
+.panel-header {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 8px;
+}
+.panel-icon {
+  width: 44px; height: 44px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1.3rem;
+  flex-shrink: 0;
+}
+.panel-title-block h2 {
+  font-size: 1.2rem;
+  color: #fff;
+  line-height: 1.3;
+}
+.panel-title-block .en {
+  font-size: 0.7rem;
+  color: #777;
+  margin-top: 2px;
+}
+.panel-cat-tag {
+  display: inline-block;
+  font-size: 0.65rem;
+  padding: 3px 10px;
+  border-radius: 10px;
+  margin: 10px 0 14px;
+}
+
+/* 内容区段 */
+.panel-section {
+  margin-bottom: 20px;
+}
+.panel-section h3 {
+  font-size: 0.82rem;
+  color: #fff;
+  margin-bottom: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid rgba(255,255,255,0.06);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.panel-section h3 .icon { font-size: 1rem; }
+
+.panel-section .desc-text {
+  font-size: 0.78rem;
+  color: #bbb;
+  line-height: 1.7;
+}
+
+/* 实验卡片 */
+.exp-card {
+  background: rgba(255,255,255,0.03);
+  border: 1px solid rgba(255,255,255,0.06);
+  border-radius: 8px;
+  padding: 12px;
+  margin-bottom: 10px;
+}
+.exp-card .exp-title {
+  font-size: 0.75rem;
+  color: #ddd;
+  font-weight: 600;
+  margin-bottom: 4px;
+}
+.exp-card .exp-body {
+  font-size: 0.72rem;
+  color: #aaa;
+  line-height: 1.6;
+}
+
+/* 例子列表 */
+.example-list { list-style: none; }
+.example-list li {
+  font-size: 0.73rem;
+  color: #bbb;
+  line-height: 1.65;
+  padding: 6px 0;
+  border-bottom: 1px solid rgba(255,255,255,0.03);
+  display: flex;
+  gap: 8px;
+}
+.example-list li .dot {
+  color: #888;
+  flex-shrink: 0;
+}
+
+/* 关联标签 */
+.related-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.related-tag {
+  font-size: 0.68rem;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: rgba(255,255,255,0.05);
+  border: 1px solid rgba(255,255,255,0.08);
+  color: #bbb;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.related-tag:hover {
+  background: rgba(255,255,255,0.1);
+  color: #fff;
+  border-color: rgba(255,255,255,0.2);
+}
+
+/* 实践提示 */
+.practice-tip {
+  background: rgba(255,255,255,0.04);
+  border-left: 2px solid rgba(255,255,255,0.2);
+  padding: 10px 12px;
+  border-radius: 0 6px 6px 0;
+  margin-top: 8px;
+}
+.practice-tip .tip-label {
+  font-size: 0.65rem;
+  color: #888;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  margin-bottom: 4px;
+}
+.practice-tip .tip-text {
+  font-size: 0.73rem;
+  color: #ccc;
+  line-height: 1.6;
+}
+
+/* 空状态 */
+#panel-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  color: #555;
+  text-align: center;
+  padding: 40px;
+}
+#panel-empty .empty-icon { font-size: 3rem; margin-bottom: 16px; opacity: 0.5; }
+#panel-empty .empty-text { font-size: 0.8rem; line-height: 1.8; }
+
+/* ── 练习题区域 ── */
+.quiz-block {
+  margin-bottom: 20px;
+}
+.quiz-question {
+  background: rgba(255,255,255,0.03);
+  border: 1px solid rgba(255,255,255,0.07);
+  border-radius: 10px;
+  padding: 14px;
+  margin-bottom: 10px;
+}
+.quiz-q-header {
+  display: flex; align-items: center; gap: 6px; margin-bottom: 10px;
+}
+.quiz-q-type {
+  font-size: 0.58rem; padding: 2px 6px; border-radius: 4px;
+  background: rgba(100,140,255,0.1); color: #648cff;
+}
+.quiz-q-text {
+  font-size: 0.76rem; color: #ddd; line-height: 1.6; margin-bottom: 10px;
+}
+.quiz-options { display: flex; flex-direction: column; gap: 5px; }
+.quiz-opt {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 10px; border-radius: 7px;
+  border: 1px solid rgba(255,255,255,0.06);
+  cursor: pointer; font-size: 0.71rem; color: #bbb;
+  transition: all 0.15s; background: rgba(255,255,255,0.01);
+}
+.quiz-opt:hover { background: rgba(255,255,255,0.05); border-color: rgba(255,255,255,0.14); }
+.quiz-opt.selected { border-color: #648cff; background: rgba(100,140,255,0.08); }
+.quiz-opt.correct { border-color: #4ecdc4; background: rgba(78,205,196,0.1); }
+.quiz-opt.wrong   { border-color: #ff6b6b; background: rgba(255,107,107,0.1); }
+.quiz-opt.locked  { pointer-events: none; }
+.quiz-opt .qz-letter {
+  width: 20px; height: 20px; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 0.65rem; font-weight: 700; flex-shrink: 0;
+  background: rgba(255,255,255,0.08); color: #999;
+}
+.quiz-opt.selected .qz-letter { background: #648cff; color: #fff; }
+.quiz-opt.correct .qz-letter  { background: #4ecdc4; color: #000; }
+.quiz-opt.wrong .qz-letter    { background: #ff6b6b; color: #fff; }
+.quiz-tf-row { display: flex; gap: 8px; }
+.quiz-tf-btn {
+  flex: 1; padding: 9px; border-radius: 7px; text-align: center; font-size: 0.73rem;
+  border: 1px solid rgba(255,255,255,0.08); cursor: pointer; color: #bbb;
+  background: rgba(255,255,255,0.02); transition: all 0.15s;
+}
+.quiz-tf-btn:hover { background: rgba(255,255,255,0.06); }
+.quiz-tf-btn.selected { border-color: #648cff; background: rgba(100,140,255,0.1); }
+.quiz-tf-btn.correct  { border-color: #4ecdc4; background: rgba(78,205,196,0.12); }
+.quiz-tf-btn.wrong    { border-color: #ff6b6b; background: rgba(255,107,107,0.12); }
+.quiz-tf-btn.locked   { pointer-events: none; }
+.quiz-feedback {
+  margin-top: 8px; padding: 8px 10px; border-radius: 7px;
+  font-size: 0.7rem; line-height: 1.5; display: none;
+}
+.quiz-feedback.show { display: block; }
+.quiz-feedback.correct { background: rgba(78,205,196,0.06); color: #4ecdc4; border: 1px solid rgba(78,205,196,0.15); }
+.quiz-feedback.wrong   { background: rgba(255,107,107,0.06); color: #ff6b6b; border: 1px solid rgba(255,107,107,0.15); }
+.quiz-feedback .qz-fb-label { font-weight: 700; margin-bottom: 2px; }
+.quiz-submit {
+  margin-top: 8px; padding: 6px 16px; border-radius: 6px; border: none;
+  font-size: 0.68rem; cursor: pointer; font-weight: 600;
+  background: rgba(100,140,255,0.15); color: #648cff;
+  transition: all 0.15s;
+}
+.quiz-submit:hover { background: rgba(100,140,255,0.25); }
+.quiz-submit:disabled { opacity: 0.3; cursor: not-allowed; }
+.quiz-submit.done { background: rgba(255,255,255,0.04); color: #555; }
+.quiz-score-bar {
+  display: flex; align-items: center; gap: 8px; margin-bottom: 12px;
+  padding: 8px 12px; background: rgba(255,255,255,0.02); border-radius: 8px;
+}
+.quiz-score-bar .qs-label { font-size: 0.68rem; color: #888; }
+.quiz-score-bar .qs-fill-wrap {
+  flex: 1; height: 4px; background: rgba(255,255,255,0.06); border-radius: 2px; overflow: hidden;
+}
+.quiz-score-bar .qs-fill { height: 100%; border-radius: 2px; transition: width 0.4s; }
+.quiz-score-bar .qs-num { font-size: 0.68rem; font-weight: 700; min-width: 36px; text-align: right; }
+
+/* 响应式 */
+@media (max-width: 900px) {
+  #detail-panel.open { width: 360px; }
+  #panel-inner { width: 360px; padding: 16px; }
+  #legend { max-width: 300px; gap: 6px 10px; padding: 8px 12px; }
+}
+@media (max-width: 600px) {
+  #detail-panel.open {
+    width: 100vw;
+    position: absolute;
+    right: 0; top: 0; bottom: 0;
+    z-index: 50;
+  }
+  #panel-inner { width: 100vw; }
+  #graph-area.collapsed { flex: 1; }
+}
+</style>
+</head>
+<body>
+
+<div id="app">
+  <!-- ═══ 图谱区域 ═══ -->
+  <div id="graph-area">
+    <div id="loading-overlay"><div class="loading-pulse"></div></div>
+    <div id="header">
+      <h1>《稀缺》知识图谱</h1>
+      <div class="subtitle">Scarcity: Why Having Too Little Means So Much — Sendhil Mullainathan &amp; Eldar Shafir (2013)</div>
+    </div>
+    <button id="reset-btn" title="重置视图 (R键)">⟳</button>
+    <div id="search-box">
+      <input type="text" id="search-input" placeholder="🔍 搜索概念..." autocomplete="off">
+      <div id="search-dropdown"></div>
+    </div>
+        <div id="legend">
+      <div class="legend-item" data-cat="核心概念"><span class="legend-dot" style="background:#FF8C69"></span>核心概念<span class="legend-count"></span></div>
+      <div class="legend-item" data-cat="心理机制"><span class="legend-dot" style="background:#FF6B6B"></span>心理机制<span class="legend-count"></span></div>
+      <div class="legend-item" data-cat="稀缺类型"><span class="legend-dot" style="background:#4ECDC4"></span>稀缺类型<span class="legend-count"></span></div>
+      <div class="legend-item" data-cat="实验证据"><span class="legend-dot" style="background:#45B7D1"></span>实验证据<span class="legend-count"></span></div>
+      <div class="legend-item" data-cat="稀缺陷阱"><span class="legend-dot" style="background:#DDA0DD"></span>稀缺陷阱<span class="legend-count"></span></div>
+      <div class="legend-item" data-cat="解决方案"><span class="legend-dot" style="background:#96CEB4"></span>解决方案<span class="legend-count"></span></div>
+      <div class="legend-item" data-cat="应用"><span class="legend-dot" style="background:#FFEAA7"></span>应用<span class="legend-count"></span></div>
+    </div>
+    <div id="hint">🖱 拖拽 · 滚轮缩放 · 点击展开<br><kbd>Esc</kbd> 取消 · <kbd>R</kbd> 重置 · <kbd>Enter</kbd> 切换结果<br>点击图例高亮同类</div>
+    <div id="global-score">
+      <div class="gs-ring">
+        <svg viewBox="0 0 36 36"><circle cx="18" cy="18" r="15.5" fill="none" stroke="rgba(255,255,255,0.08)" stroke-width="2.5"/><circle id="gs-progress" cx="18" cy="18" r="15.5" fill="none" stroke="#4ecdc4" stroke-width="2.5" stroke-dasharray="0 100" stroke-linecap="round"/></svg>
+        <span class="gs-inner" id="gs-pct">0%</span>
+      </div>
+      <div class="gs-info">
+        <div class="gs-label">全局练习</div>
+        <div class="gs-detail"><span id="gs-correct">0</span> / <span id="gs-total">0</span> 题正确</div>
+      </div>
+    </div>
+    <div id="graph-tooltip"><span class="tt-name"></span><div class="tt-en"></div></div>
+  </div>
+
+  <!-- ═══ 详情面板 ═══ -->
+  <div id="detail-panel">
+    <button id="panel-close" title="关闭 (Esc)">✕</button>
+    <div id="panel-inner">
+      <div id="panel-empty">
+        <div class="empty-icon">📖</div>
+        <div class="empty-text">
+          点击图谱中的<strong>任意节点</strong><br>
+          查看详细解释、经典实验<br>与生活实例
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://d3js.org/d3.v7.min.js"></script>
+<script>window.d3||document.write('<script src="https://cdn.jsdelivr.net/npm/d3@7"><\/script>')</script>
+<script>
+// ╔══════════════════════════════════════════════════════════════╗
+// ║  数据：40 个节点，含详细案例与实验                          ║
+// ╚══════════════════════════════════════════════════════════════╝
+
+// D3 可用性检查
+if (typeof d3 === "undefined") {
+  document.getElementById("loading-overlay").innerHTML =
+    '<div style="text-align:center;color:#ff6b6b;font-size:0.9rem;line-height:1.8">⚠️ D3.js 加载失败<br><span style="font-size:0.7rem;color:#888">请检查网络连接后刷新页面</span></div>';
+  throw new Error("D3.js 未加载，请检查网络");
+}
+
+// ⚠️ 重要：以下常量必须在所有 D3 渲染代码之前声明（避免 const TDZ 导致 ReferenceError）
+const MAJOR_NODES = ["scarcity","mindset","bandwidth","tunneling"];
+function isMajor(id) { return MAJOR_NODES.includes(id); }
+
+const categories = {
+  "核心概念": { color: "#FF8C69", en: "Core Concepts",      icon: "💡" },
+  "心理机制": { color: "#FF6B6B", en: "Mechanisms",          icon: "🧠" },
+  "稀缺类型": { color: "#4ECDC4", en: "Types of Scarcity",   icon: "🧩" },
+  "实验证据": { color: "#45B7D1", en: "Experiments",         icon: "🔬" },
+  "稀缺陷阱": { color: "#DDA0DD", en: "Scarcity Traps",      icon: "🌀" },
+  "解决方案": { color: "#96CEB4", en: "Solutions",           icon: "🔧" },
+  "应用":     { color: "#FFEAA7", en: "Applications",        icon: "🌍" }
+};
+
+function makeNode(id, name, en, cat, desc, experiments, examples, implications, quiz) {
+  return { id, name, en, cat, desc: desc || "", experiments: experiments || [], examples: examples || [], implications: implications || "", quiz: quiz || [] };
+}
+// quiz: [{ type:"choice"|"truefalse", q:"问题", opts:["A","B","C","D"], ans:0, exp:"解释" }]
+//   type=choice → opts是选项数组, ans是正确索引
+//   type=truefalse → opts省略, ans:0=正确, 1=错误
+
+// experiments: [{ title, body }]
+// examples: ["例1", "例2", ...]
+// implications: 实践启示文本
+
+const nodes = [
+  // ━━━━ 核心概念 ━━━━
+  makeNode("scarcity", "稀缺", "Scarcity", "核心概念",
+    "拥有的比感觉需要的少——稀缺不是客观的匮乏，而是一种主观感受。同样的资源，不同的人、不同的时期，「够不够」的感觉完全不同。稀缺一旦被感知，就会俘获注意力、改变思维方式：这正是全书研究的起点。",
+    [
+      { title:"稀缺无处不在",
+        body:"书中的核心洞察：稀缺以多种形态出现——穷人缺钱、忙人缺时间、孤独者缺社交、节食者缺卡路里。表面截然不同，内在却有<strong>相同的心理结构</strong>：注意力被稀缺之物俘获，思维模式随之改变。" },
+      { title:"稀缺的普遍性",
+        body:"研究者发现，同一个人在稀缺情境下与宽裕情境下的认知表现、决策质量判若两人。稀缺不是某类人的特征，而是一种<strong>人人都会进入的状态</strong>。" }
+    ],
+    [
+      "发薪日前的你和发薪日后的你，可能做出完全不同的消费决策。",
+      "赶 deadline 时满脑子都是任务，和朋友吃饭也心不在焉。",
+      "旅行箱塞不下时，才会认真权衡每一件行李。"
+    ],
+    "先识别自己当前的稀缺形态（钱/时间/社交/卡路里/注意力），再评估它正在如何影响你的判断。稀缺状态下的重大决策，值得按下暂停键。"
+  ),
+
+  makeNode("mindset", "稀缺心态", "Scarcity Mindset", "核心概念",
+    "稀缺在脑中创造的独特心理状态：注意力自动聚焦于稀缺之物，其他事物退到背景。稀缺心态像一束手电筒，把眼前照得雪亮，却让周围陷入黑暗——它改变我们看待世界的方式，也改变我们做出的选择。",
+    [
+      { title:"心态独立于资源量",
+        body:"书中反复强调：稀缺心态取决于「感觉需要」与「拥有」的落差，而非绝对数量。月薪 5 万的人也可能比月薪 5 千的人更缺钱——只要感觉需要得更多。" }
+    ],
+    [
+      "失恋后满脑子都是对方——社交稀缺俘获了注意力。",
+      "创业资金紧张时，每一笔开支都被反复审视。",
+      "节食期路过面包店，香味会「变浓」——稀缺放大了相关刺激。"
+    ],
+    "稀缺心态本身没有好坏——它带来专注红利，也带来管窥代价。关键是意识到它的存在：你现在被什么俘获了注意力？"
+  ),
+
+  makeNode("bandwidth", "带宽", "Bandwidth", "核心概念",
+    "心智带宽 = 认知能力 + 执行控制力。它像电脑内存：程序开得太多，什么都跑不动。稀缺会持续占用带宽——「带宽税」让人变笨、变冲动，其效应相当于智商下降 13-14 分。这是全书最震撼的结论之一。",
+    [
+      { title:"带宽的两大成分",
+        body:"穆来纳森与沙菲尔把带宽分解为：<strong>认知能力</strong>（推理、解决问题、理解新信息）与<strong>执行控制力</strong>（自控、抵御诱惑、维持专注）。稀缺对两者都有显著侵蚀。" }
+    ],
+    [
+      "心事重重时，简单的工作也会频频出错。",
+      "缺钱焦虑时更容易冲动消费——执行控制力下降。",
+      "手机内存不足，开什么 App 都卡——大脑同理。"
+    ],
+    "把带宽当作有限资源来管理：重大决策、学习、深度工作，安排在带宽充裕的时段；稀缺时期避免考验自己的认知能力与自控力。"
+  ),
+
+  makeNode("tunneling", "管窥", "Tunneling", "核心概念",
+    "稀缺导致的「隧道视野」：隧道内的事物异常清晰，隧道外的事物完全被忽略。管窥是专注红利的代价——你在 deadline 前效率爆表，同时忘记了吃饭、体检和承诺。它不是选择，而是注意力的自动配置。",
+    [
+      { title:"联合航空173航班事故",
+        body:"1978 年，联合航空 173 号航班因起落架指示灯异常，机组全神贯注排查问题，<strong>忽略了燃油耗尽的警告</strong>，最终迫降坠毁，10 人遇难。专业训练也无法抵御管窥——它俘获的是注意力本身。" }
+    ],
+    [
+      "赶工时忘记回复重要邮件，事后才想起。",
+      "穷人为凑房租而忽视体检，小病拖成大病。",
+      "玩手机时对周围的喊声充耳不闻。"
+    ],
+    "越是专注的时候，越需要外部的「隧道外视角」：检查清单、提醒系统、值得信任的旁观者。管窥不是意志力能克服的——必须靠机制。"
+  ),
+
+  makeNode("focus-dividend", "专注红利", "Focus Dividend", "核心概念",
+    "稀缺的正面效应：注意力被稀缺俘获后，我们对稀缺之物变得异常专注与高效。deadline 前的爆发力、资金紧张时的精打细算、比赛最后一刻的超常发挥——都是专注红利。稀缺是双刃剑：红利与代价同源。",
+    [
+      { title:"目标抑制带来红利",
+        body:"管窥之所以产生专注，是因为大脑<strong>主动抑制了其他目标</strong>。稀缺目标被激活后，干扰被自动过滤——这正是红利的来源，也是代价的开始。" }
+    ],
+    [
+      "学期末最后一周写完一学期的论文。",
+      "只剩一小时时，会议的效率奇高。",
+      "资金紧张的初创公司，每一分钱都花在刀刃上。"
+    ],
+    "想获得专注红利，不必等到真稀缺：人为设置截止日期、限制预算、缩短时间盒，都能「人造稀缺」。但记住：红利与管窥并存，要用提醒机制保护隧道外的重要事项。"
+  ),
+
+  makeNode("tradeoff", "权衡式思维", "Trade-off Thinking", "核心概念",
+    "稀缺迫使权衡：花在这里就不能花在那里。穷人花每一块钱要权衡，忙人用每一分钟要权衡。权衡本身消耗带宽——稀缺者的决策成本更高，同样的选择，他们付出的心力更多。",
+    [
+      { title:"超市购物研究",
+        body:"研究者观察低收入与高收入者的购物过程：低收入者精打细算、货比三家、反复核对总价；高收入者凭喜好随手拿。稀缺把购物从休闲变成认知负担——<strong>权衡是稀缺者的日常</strong>。" }
+    ],
+    [
+      "穷人买酱油都要比价三家。",
+      "大行李箱的旅行者不用权衡带什么——余闲者免于权衡。",
+      "忙人安排会议要见缝插针，每次调整都是一场权衡。"
+    ],
+    "减少稀缺者的权衡次数，就是减轻他们的负担：固定套餐、默认选项、把重复决策自动化。也警惕自己——每天在鸡毛蒜皮上权衡，是在白白燃烧带宽。"
+  ),
+
+  makeNode("slack", "余闲", "Slack", "核心概念",
+    "稀缺的对立面：拥有的比需要的多——多余的时间、金钱、空间。余闲让你免于权衡，能从容应对突发。没有余闲的人，任何意外都会引发连环崩塌：车坏了毁掉整月预算，会议超时毁掉全天安排。",
+    [
+      { title:"装箱问题",
+        body:"书中的核心比喻：大行李箱随便装、小行李箱精打细算。小箱子也能装满，但每次取舍都消耗精力，而且<strong>永远没有空间容纳意外</strong>。余闲不是浪费，是缓冲。" }
+    ],
+    [
+      "排满的时间表，一次会议超时毁掉全天。",
+      "月光族的车坏了，整个月的生活随之崩盘。",
+      "应急基金让你面对裁员时不慌。"
+    ],
+    "主动建立余闲：日程只排 80%、预算留出 20% 缓冲、承诺留有余地。余闲会被稀缺自发侵蚀，必须像维护健康一样刻意维护它。"
+  ),
+
+  // ━━━━ 心理机制 ━━━━
+  makeNode("fluid-intel", "认知能力", "Cognitive Capacity", "心理机制",
+    "带宽的第一类成分：推理、解决问题、理解新信息的流体智力。稀缺不是让人「天生变笨」，而是稀缺情境让认知能力暂时下降——这是稀缺研究最重要的发现之一。",
+    [
+      { title:"修车费实验",
+        body:"让被试想象修车费 150 美元（可承受）或 1500 美元（沉重），随后做瑞文推理测验。低收入被试在 1500 情境下表现显著变差，<strong>相当于智商下降 13-14 分</strong>；高收入被试几乎不受影响。同一个问题，对穷人是认知炸弹，对富人只是小麻烦。" },
+      { title:"甘蔗农实验",
+        body:"同一批印度甘蔗农，收获前一个月（缺钱）与收获后一个月（宽裕）接受测试——<strong>同一批人，IQ 相差约 10 分</strong>。稀缺状态对认知的影响是实时、可逆的。" }
+    ],
+    [
+      "发薪日前的低收入者，考试表现更差。",
+      "为钱发愁时，简单的算术也会出错。",
+      "心态放松时，灵感反而源源不断。"
+    ],
+    "评估他人能力时，先看对方是否处于稀缺状态——状态不等于素质。也提醒自己：重要考试、面试、谈判前，先解决紧迫的稀缺问题，或至少意识到它的影响。"
+  ),
+
+  makeNode("exec-control", "执行控制力", "Executive Control", "心理机制",
+    "带宽的第二类成分：自我控制、抵御诱惑、维持注意力的能力。稀缺持续消耗执行控制力——这就是为什么穷忙者更容易冲动消费、节食者更容易暴食、压力下的人更容易刷手机。",
+    [
+      { title:"节食者的 Stroop 测试",
+        body:"节食者做 Stroop 测试（词义与颜色冲突的命名任务）时，对<strong>食物相关词汇</strong>的干扰更敏感、反应更慢。食物作为稀缺之物持续占用执行控制力，让其他自控任务更难。" }
+    ],
+    [
+      "累了一天后更容易吃夜宵。",
+      "缺钱时反而更容易冲动购物。",
+      "deadline 压力下更想刷手机逃避。"
+    ],
+    "稀缺状态下不要考验自控力——提前移除诱惑（卸载 App、不囤零食），而非临时硬扛。把自控留到带宽充裕的时段。"
+  ),
+
+  makeNode("cognitive-load", "认知负荷", "Cognitive Load", "心理机制",
+    "稀缺在大脑中制造「后台程序」：关于稀缺的念头持续占用心智资源，即使你不在主动想它。这种隐性负荷让所有其他任务都变难——就像手机后台挂着一堆 App，前台运行什么都卡顿。",
+    [
+      { title:"隐性占用的证据",
+        body:"实验中，被稀缺问题困扰的被试即使在做<strong>完全不相关</strong>的任务时，表现也系统性地更差。稀缺的负荷不需要被「想起」——它一直在那里消耗带宽。" }
+    ],
+    [
+      "为钱发愁时，工作频频出错。",
+      "心里惦记未完成的事，陪家人也心不在焉。",
+      "待办事项堆积时，连娱乐都放松不下来。"
+    ],
+    "减少悬而未决的事情：用清单、日历、工具把「惦记」外置，给大脑释放内存。每次关闭一个「后台程序」，前台的效率就提升一截。"
+  ),
+
+  makeNode("self-control", "自我控制", "Self-Control", "心理机制",
+    "会被稀缺不断消耗的有限资源。自我控制像肌肉：用得越多越疲劳。稀缺者每天要抵抗大量诱惑与干扰，自控力长期透支——这解释了为什么他们更容易做出事后后悔的选择。",
+    [
+      { title:"白熊实验（Wegner）",
+        body:"要求被试 5 分钟内<strong>不要想白熊</strong>，结果白熊不断涌现。主动抑制想法需要持续消耗心智资源——稀缺者每天都在抑制与稀缺相关的念头，付出持续的带宽成本。" }
+    ],
+    [
+      "节食者白天拒绝甜食，晚上意志力耗尽后暴食。",
+      "辛苦攒钱后遇到打折，反而报复性消费。",
+      "强忍一天不看手机，睡前刷到凌晨。"
+    ],
+    "设计环境而非依赖意志力：让诱惑变远、让正确行为变易。关键决策安排在精力充沛的时段，不要在意志力低谷考验自己。"
+  ),
+
+  makeNode("goal-inhibition", "目标抑制", "Goal Inhibition", "心理机制",
+    "管窥的底层机制：当稀缺目标被激活时，大脑主动抑制其他目标。隧道内目标异常清晰，隧道外目标被「静音」——不是遗忘，而是被压制。红利与代价同源于此。",
+    [
+      { title:"目标抑制实验",
+        body:"让节食者接触食物相关词汇后，他们识别与节食<strong>冲突目标</strong>（如美食享受）相关的词反而更慢——稀缺目标一旦激活，就会压制竞争目标，且无需意识参与。" }
+    ],
+    [
+      "赶 deadline 时「忘记」了答应朋友的事。",
+      "缺钱时「没心思」考虑健康与学习。",
+      "热恋中的人「看不见」学业与友情。"
+    ],
+    "隧道外的目标不会自己发声——必须用外部提醒把它们拉回视野：日历提醒、定期复盘、把重要目标写在看得见的地方。"
+  ),
+
+  makeNode("decision-fatigue", "决策负担", "Decision Burden", "心理机制",
+    "稀缺者的每一个选择都更艰难：权衡多、选项少、容错低。同样的日常决策，稀缺者消耗的认知资源更多——决策疲劳进一步侵蚀带宽，形成恶性循环。",
+    [
+      { title:"穷人的日常决策成本",
+        body:"书中描述：穷人买每一件日用品都像做重大决策——反复比价、计算优惠、评估风险。决策不是免费的，<strong>每一分权衡都在燃烧带宽</strong>。" }
+    ],
+    [
+      "月光族在超市反复拿起又放下商品。",
+      "忙人连选餐厅都嫌费神，随便吃。",
+      "「选择困难症」的根源往往是带宽不足。"
+    ],
+    "把重复决策变成默认和习惯：固定菜单、自动扣款、胶囊衣橱。把省下的带宽留给真正重要的决策。"
+  ),
+
+  // ━━━━ 稀缺类型 ━━━━
+  makeNode("poverty", "贫穷", "Poverty", "稀缺类型",
+    "金钱稀缺——书中最重要的稀缺类型。贫穷不是教育不足或意志力差的结果，而是稀缺心态的俘虏：穷人同样聪明，只是带宽被金钱问题持续占用。理解这一点，是理解一切扶贫困境的起点。",
+    [
+      { title:"甘蔗农实验",
+        body:"同一批农民，收获前（穷）比收获后（富）认知表现低约 10 分——<strong>贫穷本身让人变笨</strong>，与人的素质无关。" },
+      { title:"修车费实验",
+        body:"1500 美元的修车费情境让低收入者的智商测试成绩下降 13-14 分，高收入者不受影响。稀缺的杀伤力取决于你有多接近边缘。" }
+    ],
+    [
+      "月光族在发薪日前后的行为判若两人。",
+      "穷人买便宜货反而更贵——反复维修、反复更换。",
+      "缺钱时的「短视」：今天的账单比明天的利息更真实。"
+    ],
+    "理解穷人的「短视」是稀缺的产物，而非道德缺陷。对个人：财务压力期避免重大决策；对政策：扶贫的重点是减轻带宽负担，而非说教。"
+  ),
+
+  makeNode("busy", "忙碌", "Busyness", "稀缺类型",
+    "时间稀缺——现代人的通病：日程排满，时间总不够用。忙碌与贫穷有相同的心理结构：时间稀缺者同样会管窥、借用、陷入陷阱——只不过借的是时间，还的是利息。",
+    [
+      { title:"时间稀缺实验",
+        body:"实验中，时间紧张的被试表现出与金钱稀缺者相似的认知下降与短视行为——愿意以高额「时间利息」向未来借时间。<strong>时间与金钱稀缺共享同一心理机制</strong>。" }
+    ],
+    [
+      "会议连轴转，没时间思考战略。",
+      "日程排满的人，一次意外就全盘崩溃。",
+      "越忙越拖延，越拖延越忙。"
+    ],
+    "时间是唯一不可真正借用的资源——忙碌者最需要余闲，却最不舍得留白。每周强制留出空白时段，是时间稀缺者的自救。"
+  ),
+
+  makeNode("lonely", "孤独", "Loneliness", "稀缺类型",
+    "社交稀缺。孤独者对社交线索异常敏感，过度关注自己的社交表现——管窥在社交领域的体现。讽刺的是，对社交的过度关注反而损害社交能力：越在意越僵硬。",
+    [
+      { title:"表情识别实验",
+        body:"研究发现，孤独者对细微面部表情的变化<strong>更敏感</strong>——社交稀缺让他们的注意力全部聚焦于社交线索。但这种过度的自我关注让真实的社交变得疲惫而僵硬。" }
+    ],
+    [
+      "越在意别人眼光，越不自然。",
+      "聚会上反复琢磨自己刚才的表现。",
+      "恋爱中的患得患失——社交稀缺的典型症状。"
+    ],
+    "稀缺心态同样适用于情感。先解决稀缺心态——扩大社交的「余闲」（降低对单次社交的期待），再解决社交本身。放松，比努力更重要。"
+  ),
+
+  makeNode("dieting", "节食", "Dieting", "稀缺类型",
+    "卡路里稀缺。节食者的大脑持续被食物占据：对食物线索更敏感、更难集中注意力、意志力消耗更快。节食失败往往不是意志力问题，而是稀缺的结构问题——你在与大脑的稀缺机制对抗。",
+    [
+      { title:"节食 Stroop 实验",
+        body:"节食者对<strong>食物相关词汇</strong>的 Stroop 干扰反应更慢。食物成为节食者大脑的「后台程序」，持续占用带宽，让工作、学习、自控全面变难。" }
+    ],
+    [
+      "节食期满脑子食物，工作效率下降。",
+      "白天克制、晚上暴食——意志力耗尽的结果。",
+      "破戒一次就自暴自弃——稀缺心态下的「隧道效应」。"
+    ],
+    "节食设计应减少食物线索暴露（不囤零食、绕开美食街），而非依赖意志力硬扛。允许「计划内放纵」，给稀缺心态留出余闲，反而更容易坚持。"
+  ),
+
+
+  // ━━━━ 实验证据 ━━━━
+  makeNode("sugarcane", "甘蔗农实验", "Sugarcane Farmers Study", "实验证据",
+    "稀缺研究最著名的田野实验。同一批印度甘蔗农，收获前一个月（缺钱）与收获后一个月（宽裕）接受认知测试——同一批人，IQ 相差约 10 分。它证明：稀缺状态本身改变认知能力，与人的素质无关。",
+    [
+      { title:"Mani, Mullainathan, Shafir & Zhao (Science, 2013)",
+        body:"研究者跟踪同一批甘蔗农，在收获前后分别测试流体智力与认知控制。收获前（缺钱）的表现显著低于收获后——<strong>同一批人，同样的能力，不同的带宽状态</strong>。这篇论文是稀缺理论的奠基性证据。" }
+    ],
+    [
+      "发工资前后的你自己，决策质量可能判若两人。",
+      "「穷人笨」是伪命题——是贫穷情境让人变笨。"
+    ],
+    "把「状态」与「素质」分开：评估一个人时，先看他的带宽状态。为自己：在财务宽裕期安排重要决策与学习。"
+  ),
+
+  makeNode("carrepair", "修车费实验", "Car Repair Experiment", "实验证据",
+    "实验室版甘蔗农实验。让被试想象修车费 150 美元（可承受）或 1500 美元（沉重），然后做瑞文推理测验。低收入被试在 1500 情境下表现显著变差——相当于 IQ 下降 13-14 分；高收入被试不受影响。",
+    [
+      { title:"稀缺的杀伤力取决于距离",
+        body:"同一个「1500 美元修车」问题，对穷人是认知炸弹，对富人只是小麻烦。<strong>稀缺的杀伤力取决于你有多接近边缘</strong>——这正是稀缺心态理论的核心预测。" }
+    ],
+    [
+      "突然的大额支出后，工作上连连出错。",
+      "月底看到信用卡账单时，连简单的报表都看不进去。"
+    ],
+    "在财务压力期避免做重大决策（跳槽、投资、婚恋）。如果不得不做，先缓解压力源——把账单问题拆解、外置、处理掉，再谈决策。"
+  ),
+
+  makeNode("flight173", "联合航空173航班", "Flight 173", "实验证据",
+    "1978 年，联合航空 173 号航班：起落架指示灯异常，机组全神贯注排查问题，忽略了燃油耗尽的警告，最终迫降坠毁，10 人遇难。管窥的极端案例：隧道内的问题异常清晰，隧道外的问题被完全无视。",
+    [
+      { title:"专业训练无法抵御管窥",
+        body:"机组人员是受过严格训练的专业人士，有检查单、有仪表、有警告灯——但管窥俘获的是<strong>注意力本身</strong>。当稀缺（起落架故障）占据全部心智时，最明显的警告也被屏蔽。" }
+    ],
+    [
+      "项目攻坚时忽略团队士气。",
+      "赶工时忽略身体警报。",
+      "全神贯注于眼前的 bug，忽略架构层面的危机。"
+    ],
+    "越是专注的时候，越需要外部「隧道外视角」：检查清单、旁观者、自动警告系统。重要流程要设计成「不依赖隧道内的人主动想起」。"
+  ),
+
+  makeNode("supermarket", "超市购物实验", "Supermarket Study", "实验证据",
+    "研究者观察低收入与高收入者的购物过程：低收入者精打细算、反复权衡、核对总价；高收入者凭喜好随手拿。稀缺让购物从休闲变成认知负担——同样的任务，稀缺者的带宽消耗远大于余闲者。",
+    [
+      { title:"权衡的日常形态",
+        body:"研究显示，低收入者在购物中会进行<strong>实时的心理记账</strong>——边拿边算，反复权衡取舍。这不是抠门，而是稀缺迫使的生存策略，其认知成本极高。" }
+    ],
+    [
+      "穷人在结账前重新计算总额，超支就放回。",
+      "富人从不看价签——余闲免于权衡。",
+      "大促销时，穷人的决策质量反而下降。"
+    ],
+    "权衡本身消耗带宽。帮助稀缺者的方式之一是减少他们必须做的权衡：明码标价、简化套餐、透明的单位价格。"
+  ),
+
+  makeNode("whitebear", "白熊实验", "White Bear Experiment", "实验证据",
+    "Wegner 的经典实验：要求被试 5 分钟内不要想白熊，结果白熊不断涌现。主动抑制想法需要持续消耗心智资源。稀缺者每天都在抑制与稀缺相关的念头——这是持续付出的带宽税。",
+    [
+      { title:"抑制的悖论（Wegner, 1987）",
+        body:"越想压制某个念头，它回来得越强烈。抑制需要监控（检查有没有在想）与压制（把它赶走）双重努力，两者都消耗心智资源。<strong>稀缺者每天进行大量这样的抑制</strong>。" }
+    ],
+    [
+      "节食者越「不吃」越想吃。",
+      "缺钱时越不去想钱，越控制不住焦虑。",
+      "失眠时越逼自己睡，越清醒。"
+    ],
+    "与其「不要想X」，不如「去想Y」——用替代目标而非抑制。把注意力引导到具体行动上，比禁止念头有效得多。"
+  ),
+
+  makeNode("taxi", "出租车司机实验", "Taxi Driver Study", "实验证据",
+    "纽约出租车司机的研究：司机通常设定每日收入目标，雨天生意好、提前收工；晴天生意差、加班加点。目标驱动的「稀缺」扭曲了他们的时间分配——这是装箱问题的现实版本。",
+    [
+      { title:"收入目标实验（Camerer 等）",
+        body:"研究发现，司机以「日收入目标」为锚点：达到目标就收工，达不到就延长工时。<strong>雨天（生意好）早早收工，晴天（生意差）反而加班</strong>——用余闲日补稀缺日，才是更理性的策略。" }
+    ],
+    [
+      "月初放松、月底冲刺的工作节奏。",
+      "心情好的日子早早下班，状态差的日子硬扛。"
+    ],
+    "警惕「固定目标」带来的管窥：目标应是长周期的（周、月），而不是短周期的（日）。给好日子留余闲，给坏日子留缓冲。"
+  ),
+
+  makeNode("time-experiment", "时间稀缺实验", "Time Scarcity Experiment", "实验证据",
+    "实验室中的时间稀缺研究：时间紧张的被试表现出与金钱稀缺者相似的认知下降与短视行为——愿意以高额「时间利息」向未来借时间。时间与金钱稀缺共享同一心理机制。",
+    [
+      { title:"时间借用实验",
+        body:"实验中，时间紧张的被试为了赶眼前的 deadline，愿意接受<strong>不平等的「时间交易」</strong>——借 1 小时还 2 小时。稀缺让人对「利息」失去敏感，正如金钱稀缺者对高利贷。" }
+    ],
+    [
+      "越赶越出错，出错返工更费时。",
+      "时间紧时做出的决定，事后常后悔。"
+    ],
+    "时间管理与金钱管理遵循同样的规律：都需要余闲、都需要警惕借用。宁可拒绝一些任务，也不要接受注定要用「高利贷时间」偿还的承诺。"
+  ),
+
+  // ━━━━ 稀缺陷阱 ━━━━
+  makeNode("borrowing", "借用", "Borrowing", "稀缺陷阱",
+    "稀缺者用「借」应对当下：借时间（拖延）、借金钱（高利贷）、借卡路里（暴食）。借用缓解了眼前的稀缺，却把更大的稀缺留给明天——利息让稀缺雪上加霜。每一次借用，都是稀缺陷阱的入口。",
+    [
+      { title:"发薪日贷款研究",
+        body:"书中的案例：发薪日贷款的年化利率可达 400% 以上，借款人不断「展期」——借新还旧。研究显示，只要停借两个月、节流小额支出，大多数借款人就能摆脱循环——但稀缺让他们<strong>看不到、也做不到</strong>。" }
+    ],
+    [
+      "信用卡分期越滚越多。",
+      "拖延到最后通宵——还债的是健康。",
+      "减肥者破戒后的报复性进食。"
+    ],
+    "警惕每一次「先欠着」：评估借用的真实利息（时间利息、健康利息、关系利息）。给自己定一条铁律——不借未来还不起的债。"
+  ),
+
+  makeNode("trap", "稀缺陷阱", "Scarcity Trap", "稀缺陷阱",
+    "稀缺→管窥→借用→更稀缺的恶性循环。每一次借用都为明天制造更大的稀缺，更大的稀缺又迫使更多借用。陷阱的本质：穷人更穷，忙人更忙——不是起点不同，而是被循环困住。",
+    [
+      { title:"陷阱的自我强化机制",
+        body:"书中模型：稀缺引发管窥，管窥导致借用，借用制造利息，利息加深稀缺。<strong>陷阱没有内部出口</strong>——在循环内部，每一步「理性」的选择都在加深困境。" }
+    ],
+    [
+      "借高利贷还旧债，越还越多。",
+      "拖延导致更大时间压力，压力导致更多拖延。",
+      "孤独者因害怕拒绝而回避社交，于是更孤独。"
+    ],
+    "打破陷阱需要「外力」：一次性资源注入（债务重组）、结构性改变（强制余闲）、外部监督（提醒与约束）。不要指望在陷阱内部靠意志力爬出来。"
+  ),
+
+  makeNode("present-bias", "现时偏误", "Present Bias", "稀缺陷阱",
+    "稀缺加剧短视：明天的问题在隧道之外，看不见。稀缺者更倾向于满足当下的紧急需求，低估未来的代价——不是因为目光短浅，而是因为管窥屏蔽了未来。",
+    [
+      { title:"短视是稀缺的产物",
+        body:"书中指出：穷人并非天生短视——同样的实验参与者，在稀缺情境中表现出更强的现时偏误，在宽裕情境中则恢复「远见」。<strong>短视随稀缺状态而波动</strong>。" }
+    ],
+    [
+      "借高息贷款时只看到今天的账单。",
+      "赶 deadline 时顾不上下周的计划。",
+      "穷困时先解决今天的饭，无暇规划明天。"
+    ],
+    "用「预承诺」锁定未来的自己：自动储蓄、提前设定 deadline、把未来的代价拉到眼前（让损失可视化）。"
+  ),
+
+  makeNode("packing", "装箱问题", "Packing Problem", "稀缺陷阱",
+    "书中的核心比喻：大行李箱（余闲）随便装，小行李箱（稀缺）必须精打细算。小箱子也能装满，但每一次取舍都消耗精力，而且永远没有空间容纳意外——稀缺者的生活就是不断地「装箱」。",
+    [
+      { title:"出租车司机的装箱困境",
+        body:"出租车司机以日收入为目标，等于把每一天当成独立的小箱子——好日子装满了就收工，坏日子装不满就加班。<strong>他们缺的不是努力，而是大箱子的视角</strong>。" }
+    ],
+    [
+      "小行李箱装不下临时买的礼物。",
+      "排满的日程容不下突发任务。",
+      "月光预算容不下一次生病。"
+    ],
+    "给自己留一个「大箱子」：预算按 80% 规划、日程按 80% 安排。资源富余不是浪费，是效率——余闲让装箱变成随手一扔。"
+  ),
+
+  makeNode("juggling", "杂耍", "Juggling", "稀缺陷阱",
+    "稀缺者像杂耍演员，同时在空中抛接多个球，任何一个失误都是灾难。生活由一系列「刚好赶上的期限」组成，永远在应付当下，永远无法规划未来。",
+    [
+      { title:"杂耍的代价",
+        body:"书中指出：杂耍状态下的稀缺者每天都在「救火」，长期处于应急模式。他们没有余闲去预防问题——<strong>而预防问题的成本远低于救火</strong>。" }
+    ],
+    [
+      "多张信用卡倒腾还款日。",
+      "多个项目同时逼近 deadline。",
+      "单亲妈妈的时间表环环相扣，一次迟到全盘皆乱。"
+    ],
+    "从杂耍到掌控的唯一路径：减少球的数量，增加接球的时间。砍掉不必要的承诺，建立缓冲期——杂耍不是能力的证明，而是稀缺的信号。"
+  ),
+
+  // ━━━━ 解决方案 ━━━━
+  makeNode("reminders", "提醒工具", "Reminders", "解决方案",
+    "管窥让隧道外的事「看不见」，所以提醒是稀缺者最需要的工具：短信提醒、闹钟、自动扣款。好的提醒 = 把隧道外的事拉到隧道内，不依赖记忆带宽。",
+    [
+      { title:"提醒的实证效果",
+        body:"书中引用的研究：给慢性病患者发送服药提醒短信，<strong>依从率显著提高</strong>；给储蓄者发送定期提醒，储蓄率明显上升。简单、便宜的提醒，效果远超说教。" }
+    ],
+    [
+      "房贷自动扣款——不会忘记，没有违约。",
+      "体检闹钟每年响一次。",
+      "把重要事项贴在电脑屏幕上。"
+    ],
+    "不要依赖「记住」——稀缺者的记忆带宽不可靠。所有重要的事都要外置成提醒：日历、闹钟、自动支付、定期检查清单。"
+  ),
+
+  makeNode("onetime", "一次性决策", "One-Time Decision", "解决方案",
+    "减少带宽负担的设计原则：把反复权衡变成一次性决定。自动储蓄、自动续费、固定流程——一旦设定，不再消耗带宽。稀缺者最缺带宽，最需要「设置后忘记」。",
+    [
+      { title:"把决策从日常中移除",
+        body:"书中的设计思路：稀缺者的带宽是宝贵的，任何需要反复权衡的机制都在持续收税。<strong>一次性决策</strong>把税变成一次性成本，之后每天自动获益。" }
+    ],
+    [
+      "工资自动转存 10%。",
+      "固定每周菜单，不再每天纠结吃什么。",
+      "订阅制代替每次购买决策。"
+    ],
+    "盘点自己反复做的决策，把能自动化的全部自动化。每一次「设置后忘记」，都是在给自己的带宽减税。"
+  ),
+
+  makeNode("simplify", "简化", "Simplification", "解决方案",
+    "稀缺者最缺带宽，却常常面对最复杂的流程：政府表格、贷款条款、医疗说明。简化流程对稀缺者的帮助远超对余闲者——简单，是最公平的设计。",
+    [
+      { title:"FAFSA 简化实验",
+        body:"穆来纳森参与的著名研究：帮助低收入家庭填写大学助学金申请表（FAFSA），把几小时的复杂流程变成几十分钟。<strong>入学率显著提升——简化的效果相当于数千美元的资助</strong>。表格的复杂度，是隐形的教育门槛。" }
+    ],
+    [
+      "一句话说明的药物用法。",
+      "傻瓜式报税软件。",
+      "一键续保，而不是重新填表。"
+    ],
+    "为稀缺者设计：越缺带宽的人，越需要简单的流程。审视自己交付的一切——表单、说明、流程——能否再简单一半？"
+  ),
+
+  makeNode("build-slack", "建立余闲", "Building Slack", "解决方案",
+    "最根本的解决方案：主动制造余闲。日程留白、预算留缓冲、承诺留余地。余闲的代价是「浪费」一些资源，收益是从稀缺陷阱中解脱——这是全书最重要的一条建议。",
+    [
+      { title:"余闲需要刻意维护",
+        body:"书中指出：稀缺会<strong>自发侵蚀余闲</strong>——任何突发都会啃食缓冲，若不刻意补充，余闲会悄悄消失，人重新滑入稀缺。维护余闲是持续的动作，不是一次性的决定。" }
+    ],
+    [
+      "日程表只排 80%。",
+      "存一笔应急基金，与日常开支隔离。",
+      "拒绝超出能力的承诺。"
+    ],
+    "把余闲写进制度：预算里固定「缓冲项」、日程里固定「空白项」。定期检查：我的余闲还在吗？被什么吃掉了？"
+  ),
+
+  makeNode("bandwidth-design", "带宽减负设计", "Bandwidth Design", "解决方案",
+    "设计思维的核心转向：不要假设用户/员工/穷人带宽充足。产品、政策、流程都应默认「用户很忙很累」，把复杂留给自己，把简单交给用户——这是稀缺理论给所有设计者的教训。",
+    [
+      { title:"为稀缺者设计",
+        body:"书中的主张：好的设计应主动承担认知负荷。政府表格默认填写、产品默认最优选项、报告附上摘要——<strong>每减少一分用户的带宽消耗，就多一分公平与效率</strong>。" }
+    ],
+    [
+      "政府表格预填已知信息。",
+      "体检报告附通俗解读。",
+      "会议材料预先提炼要点。"
+    ],
+    "每次设计流程时问：这需要占用用户多少带宽？能不能再少一点？把「用户很忙」设为默认假设。"
+  ),
+
+  makeNode("aid", "援助设计", "Aid Design", "解决方案",
+    "扶贫与援助的教训：一次性救助只能短暂缓解，稀缺陷阱会把人拉回原处。有效的援助应重建余闲、减轻带宽负担、打破借用循环——而非仅仅给钱。",
+    [
+      { title:"援助的时机与结构",
+        body:"书中讨论：现金援助如果落在稀缺循环的「利息」上，很快被消耗殆尽；而<strong>结构性的援助</strong>——债务重组、简化流程、储蓄激励——才能改变循环本身。" }
+    ],
+    [
+      "发薪日贷款的替代方案（低息分期）。",
+      "与雇主绑定的自动储蓄计划。",
+      "技能培训安排在财务稳定期，而非缺钱时。"
+    ],
+    "帮助稀缺者，先理解他们的带宽状态。雪中送炭也要选对时机与结构——问对方：什么样的帮助能让你少一次权衡？"
+  ),
+
+  // ━━━━ 应用 ━━━━
+  makeNode("antipoverty", "扶贫政策", "Anti-Poverty Policy", "应用",
+    "稀缺理论对扶贫的启示：贫穷有自我强化的机制，单纯的经济援助效果有限。有效政策应三管齐下：减少带宽负担（简化福利申请）、打破借用循环（债务重组）、建立余闲（储蓄激励）。",
+    [
+      { title:"政策评估的新标尺",
+        body:"书中主张：评价扶贫政策，不应只看发放了多少资源，而应问——<strong>它减轻了穷人的带宽负担吗？</strong>让申请流程少一张表，可能比多发一笔钱更有效。" }
+    ],
+    [
+      "简化福利申请流程后，领取率显著提高。",
+      "为低收入者设计的自动储蓄账户。",
+      "把补助分散为小额多次，匹配穷人的资金周期。"
+    ],
+    "扶贫先减负。设计任何面向稀缺者的政策时，把「带宽成本」作为第一考量。"
+  ),
+
+  makeNode("education", "教育", "Education", "应用",
+    "稀缺理论在教育中的应用：贫困家庭学生的带宽被生计问题占用，学习表现并非真实能力。简化的助学金流程、宽松的申请期限，能显著改变教育结果——机会的差距，常常藏在流程里。",
+    [
+      { title:"FAFSA 的启示",
+        body:"穆来纳森参与的研究：帮家庭简化助学金申请后，大学入学率显著提升。<strong>一张复杂的表格，就能拦住成千上万有能力的穷学生</strong>。教育的门槛，不只是学费。" }
+    ],
+    [
+      "简化助学贷款申请。",
+      "把报名截止日期印在显眼处，并多次提醒。",
+      "为家长会提供免费托儿，降低参与门槛。"
+    ],
+    "教育公平的第一步，往往是减去流程，而非增加资源。审视教育的每一道「表格门槛」：它在筛掉谁？"
+  ),
+
+  makeNode("health", "健康", "Health", "应用",
+    "稀缺理论对健康管理的启示：穷人/忙人不是不在乎健康，而是带宽被占用后无力顾及。提醒、简化、默认选项在健康领域的效果显著——让正确的健康行为成为默认。",
+    [
+      { title:"服药提醒研究",
+        body:"书中的证据：简单的短信提醒<strong>显著提高慢性病患者的服药依从性</strong>。不是患者不在乎，而是「按时吃药」这件事在隧道之外——提醒把它拉回视野。" }
+    ],
+    [
+      "药品分装盒，按天按顿装好。",
+      "自动续药提醒。",
+      "体检预约默认时间，缺席再改。"
+    ],
+    "健康管理的设计应默认「用户很忙很累」：简化流程、外置提醒、设置默认。对稀缺者的健康关怀，从减轻他们的认知负担开始。"
+  ),
+
+  makeNode("org", "组织管理", "Organizational Design", "应用",
+    "公司里的时间稀缺：员工带宽被会议、邮件、报表占满，「隧道外」的战略思考无人顾及。组织应保护员工的余闲——空出思考时间、减少权衡负担，忙碌不等于高效。",
+    [
+      { title:"带宽视角的团队管理",
+        body:"书中的启示：一个被琐事填满的团队，<strong>没有带宽做真正重要的事</strong>。领导者的责任不是制造更多 deadline，而是为团队保留余闲。" }
+    ],
+    [
+      "无会议日，保留深度工作时间。",
+      "减少报表数量，合并信息入口。",
+      "允许员工对低价值任务说「不」。"
+    ],
+    "把「保护带宽」写进管理动作：限制会议时长与数量、减少打断、给创造性工作留白。评估团队健康度，先看他们还有多少余闲。"
+  ),
+
+  makeNode("self-help", "个人自我管理", "Personal Scarcity Management", "应用",
+    "把稀缺理论用在自己身上：识别自己的稀缺类型，建立余闲，外置提醒，简化决策。理解带宽的有限性——像管理金钱一样管理带宽，设计一个对稀缺更友好的生活系统。",
+    [
+      { title:"全书的个人化总结",
+        body:"书中的结语：稀缺不可避免，但<strong>稀缺陷阱可以避免</strong>。理解稀缺的机制，就能设计出让自己免于陷阱的系统——余闲、提醒、简化、预承诺。" }
+    ],
+    [
+      "每天留 1 小时空白，不安排任何事。",
+      "把年度目标写成提醒，贴在眼前。",
+      "把重复决策自动化（订阅、转账、菜单）。"
+    ],
+    "你无法消除稀缺，但可以设计一个对稀缺更友好的生活。从今天的三件小事开始：留一块空白、设一个自动提醒、简化一个重复决策。"
+  ),
+
+];
+
+// ══════════════════════════════════════════════════════════════
+// ║  练习题映射表（每个概念 1 题）                               ║
+// ══════════════════════════════════════════════════════════════
+
+const nodeQuizMap = {
+  // ── 核心概念 ──
+  scarcity: [
+    { type:"choice", q:"书中对「稀缺」的定义是？", opts:["客观资源不足","拥有的比感觉需要的少","只有穷人才会稀缺","稀缺只指金钱"], ans:1, exp:"稀缺是主观感受：拥有的比感觉需要的少。月薪 5 万的人也可能比月薪 5 千的人更「缺钱」——只要感觉需要得更多。" }
+  ],
+  mindset: [
+    { type:"truefalse", q:"稀缺心态只影响穷人，与忙碌、节食、孤独无关。", ans:1, exp:"错误。金钱、时间、卡路里、社交等所有类型的稀缺都会产生相同的心理状态——注意力被稀缺之物俘获。" }
+  ],
+  bandwidth: [
+    { type:"choice", q:"「心智带宽」包含哪两种成分？", opts:["记忆力与想象力","认知能力与执行控制力","智商与情商","注意力与意志力"], ans:1, exp:"带宽 = 认知能力（推理、理解）+ 执行控制力（自控、专注）。稀缺同时侵蚀两者，效应相当于智商下降 13-14 分。" }
+  ],
+  tunneling: [
+    { type:"choice", q:"联合航空 173 航班坠机的直接原因是什么？", opts:["机械故障","恶劣天气","机组专注排查起落架，忽略了燃油耗尽的警告","塔台指挥失误"], ans:2, exp:"管窥的极端案例：机组被「起落架问题」这条隧道俘获，隧道外的燃油警告被完全屏蔽。专业训练也无法抵御注意力的自动配置。" }
+  ],
+  "focus-dividend": [
+    { type:"truefalse", q:"稀缺只有负面影响，专注红利只是自我安慰。", ans:1, exp:"错误。专注红利是真实的：deadline 前的爆发、资金紧张时的精打细算都是稀缺的正面效应。但红利与管窥代价同源——必须同时管理两者。" }
+  ],
+  tradeoff: [
+    { type:"choice", q:"稀缺者购物与余闲者购物最大的区别是？", opts:["收入不同","稀缺者需要反复权衡取舍，购物变成认知负担","品味不同","需求不同"], ans:1, exp:"余闲者凭喜好随手拿，稀缺者每拿一件都要权衡「花在这里就不能花在那里」。权衡本身消耗带宽。" }
+  ],
+  slack: [
+    { type:"choice", q:"装箱问题的寓意是什么？", opts:["行李越少越好","余闲让你免于权衡，并有空间容纳意外","箱子越大越浪费","打包技巧决定一切"], ans:1, exp:"大箱子（余闲）随手装，小箱子（稀缺）反复权衡且容不下意外。余闲不是浪费，是缓冲。" }
+  ],
+
+  // ── 心理机制 ──
+  "fluid-intel": [
+    { type:"choice", q:"甘蔗农实验最有力的结论是？", opts:["穷人的智力天生更低","同一批人收获前（穷）比收获后（富）认知表现低约 10 分","农业劳动影响智商","智商与收入无关"], ans:1, exp:"同一批农民、同样的能力，只是带宽状态不同。稀缺状态对认知的影响是实时、可逆的——「穷人笨」是伪命题。" }
+  ],
+  "exec-control": [
+    { type:"choice", q:"稀缺对执行控制力的影响是？", opts:["增强","持续消耗与削弱","无影响","只影响儿童"], ans:1, exp:"稀缺持续消耗执行控制力：节食者对食物词的干扰更敏感、缺钱者更容易冲动消费。稀缺状态下不要考验自控力。" }
+  ],
+  "cognitive-load": [
+    { type:"truefalse", q:"稀缺的念头像「后台程序」，即使不主动想，也持续占用心智资源。", ans:0, exp:"正确。稀缺的隐性负荷让所有其他任务都变难——就像手机后台挂满 App，前台运行什么都卡顿。" }
+  ],
+  "self-control": [
+    { type:"choice", q:"白熊实验说明什么？", opts:["白熊令人印象深刻","主动抑制想法需要消耗资源，越想压制越挥之不去","记忆可以主动删除","想象力是有限的"], ans:1, exp:"Wegner 的经典发现：抑制需要「监控+压制」双重努力，都消耗心智资源。稀缺者每天都在大量抑制，付出持续的带宽成本。" }
+  ],
+  "goal-inhibition": [
+    { type:"choice", q:"管窥的底层机制是？", opts:["记忆力衰退","稀缺目标激活后，大脑主动抑制其他目标","视野的物理变窄","多任务处理失败"], ans:1, exp:"目标抑制：隧道内目标异常清晰，隧道外目标被「静音」。所以隧道外的事不会自己发声——需要外部提醒。" }
+  ],
+  "decision-fatigue": [
+    { type:"choice", q:"为什么稀缺者的日常决策成本更高？", opts:["选项更多","每笔支出都要权衡且容错低","他们更挑剔","信息过载"], ans:1, exp:"穷人的每一次购物都像重大决策：反复比价、计算、评估风险。决策疲劳进一步侵蚀带宽，形成恶性循环。" }
+  ],
+
+  // ── 稀缺类型 ──
+  poverty: [
+    { type:"scenario", q:"穷人买便宜货却反复维修，总花费反而更高。最合理的解释是？", opts:["穷人不会算账","贫穷让权衡更频繁，短视选择是带宽不足的产物","便宜没好货","富人从不维修"], ans:1, exp:"「买便宜货」的短视不是愚蠢，而是稀缺的产物：今天的钱要应付最紧急的事，没有带宽为长期最优做规划。" }
+  ],
+  busy: [
+    { type:"choice", q:"忙碌与贫穷的共同点是什么？", opts:["都不快乐","共享相同的稀缺心理结构","都缺钱","都是自找的"], ans:1, exp:"时间稀缺与金钱稀缺同样导致管窥、借用与陷阱——只是借的是时间。忙碌者最需要余闲，却最不舍得留白。" }
+  ],
+  lonely: [
+    { type:"choice", q:"孤独者为何社交表现反而更差？", opts:["天生社交能力弱","过度关注社交线索反而损害表现","不够努力","环境不好"], ans:1, exp:"社交稀缺让孤独者的注意力全部聚焦于社交线索——越在意越僵硬。这是管窥在社交领域的体现。" }
+  ],
+  dieting: [
+    { type:"choice", q:"节食失败的根本原因是什么？", opts:["意志力太差","食物成为持续占用带宽的稀缺之物","运动太少","遗传因素"], ans:1, exp:"节食者的大脑被食物「后台程序」占据：注意力、自控力、认知能力全面受损。与稀缺机制对抗，意志力注定疲惫。" }
+  ],
+
+  // ── 实验证据 ──
+  sugarcane: [
+    { type:"truefalse", q:"甘蔗农实验在收获前后测试的是两批不同的农民。", ans:1, exp:"错误。测试的是<strong>同一批</strong>农民——收获前（缺钱）与收获后（宽裕）各测一次，IQ 相差约 10 分。同人同能力，只是带宽状态不同。" }
+  ],
+  carrepair: [
+    { type:"choice", q:"修车费实验中，「1500 美元」情境让低收入被试的测验表现下降多少？", opts:["没有下降","相当于智商下降 13-14 分","下降 50 分","只有高收入者下降"], ans:1, exp:"对低收入者，1500 美元是认知炸弹；对高收入者只是小麻烦。稀缺的杀伤力取决于你有多接近边缘。" }
+  ],
+  flight173: [
+    { type:"truefalse", q:"173 航班机组人员忘记了检查燃油。", ans:1, exp:"不是「忘记」——是燃油警告被管窥<strong>屏蔽</strong>了。机组全神贯注于起落架问题，隧道外的信息被注意力自动过滤。区别很重要：管窥不是疏忽，是机制。" }
+  ],
+  supermarket: [
+    { type:"choice", q:"超市购物研究中，低收入者购物的典型特征是？", opts:["买得更少","精打细算、反复权衡、实时心算","更浪费","不买健康食品"], ans:1, exp:"稀缺迫使生存性权衡：边拿边算、反复核对总价。购物对稀缺者是认知负担，对余闲者是休闲。" }
+  ],
+  whitebear: [
+    { type:"truefalse", q:"越是告诉自己不要想白熊，越容易想白熊。", ans:0, exp:"正确。抑制需要「监控+压制」的双重努力，反而强化了念头。应对之道是用替代目标引导注意力，而非禁止。" }
+  ],
+  taxi: [
+    { type:"choice", q:"出租车司机为什么雨天早收工、晴天加班？", opts:["雨天路滑","以「日收入目标」为锚点：达到就收工，达不到就加班","晴天客人少","公司规定"], ans:1, exp:"固定日目标造成「装箱」困境：好日子装满就收工，坏日子硬扛。更理性的策略是把目标放到更长周期，给好日子留余闲。" }
+  ],
+  "time-experiment": [
+    { type:"choice", q:"时间稀缺实验证明了什么？", opts:["时间比金钱重要","时间稀缺与金钱稀缺共享同一心理机制","忙人更聪明","时间无法管理"], ans:1, exp:"时间紧张的被试同样表现出认知下降与短视——愿意接受高额「时间利息」向未来借时间。稀缺机制是跨资源通用的。" }
+  ],
+
+  // ── 稀缺陷阱 ──
+  borrowing: [
+    { type:"scenario", q:"信用卡分期越滚越多，根本原因是什么？", opts:["利率太高","借用缓解眼前的稀缺，却把更大的稀缺留给明天","收入太低","银行太黑"], ans:1, exp:"借用的本质是「时间平移」+利息：今天轻松一点，明天更难一点。利率只是放大器，机制本身才是陷阱。" }
+  ],
+  trap: [
+    { type:"choice", q:"稀缺陷阱的循环顺序是？", opts:["稀缺→管窥→借用→更稀缺","稀缺→余闲→富足","借用→管窥→稀缺","管窥→余闲→借用"], ans:0, exp:"稀缺引发管窥，管窥导致借用，借用制造利息，利息加深稀缺。陷阱没有内部出口——必须借助外力打破。" }
+  ],
+  "present-bias": [
+    { type:"choice", q:"稀缺者为何显得短视？", opts:["天生目光短浅","管窥把未来屏蔽在隧道之外","教育不足","故意逃避"], ans:1, exp:"明天的问题在隧道之外，看不见。短视随稀缺状态波动——同一批人在宽裕时恢复「远见」。用预承诺锁定未来。" }
+  ],
+  packing: [
+    { type:"choice", q:"出租车司机研究的「装箱」寓意是？", opts:["箱子越小越好","短周期固定目标让人像装小箱子一样精打细算，容不下意外","司机应该换工作","打包需要技巧"], ans:1, exp:"以天为单位的目标把每天变成独立的小箱子。把周期拉长（周/月目标），就拥有了「大箱子」的余闲。" }
+  ],
+  juggling: [
+    { type:"choice", q:"「杂耍」式生活的特征是什么？", opts:["能力多元","永远在应付即将到期的任务，无法规划未来","时间自由","工作与生活平衡"], ans:1, exp:"杂耍者每天救火，没有余闲预防问题。预防问题的成本远低于救火——但杂耍者没有带宽看到这一点。" }
+  ],
+
+  // ── 解决方案 ──
+  reminders: [
+    { type:"truefalse", q:"稀缺者应该依靠记忆力处理重要事项。", ans:1, exp:"错误。稀缺者的记忆带宽不可靠——管窥让隧道外的事「看不见」。所有重要事项都应外置为提醒：日历、闹钟、自动支付。" }
+  ],
+  onetime: [
+    { type:"choice", q:"「一次性决策」的价值在于？", opts:["省时间而已","把反复权衡变成一次性设定，持续节省带宽","更省钱","逃避决策"], ans:1, exp:"稀缺者最缺带宽，最需要「设置后忘记」：自动储蓄、固定菜单、自动续费。把日常权衡的税一次性交掉。" }
+  ],
+  simplify: [
+    { type:"choice", q:"FAFSA 简化实验的启示是什么？", opts:["表格越详细越好","简化流程的效果相当于数千美元资助","学生太懒","政府不该简化"], ans:1, exp:"帮家庭简化助学金申请后，大学入学率显著提升。机会的差距常常藏在流程里——教育公平的第一步是减去流程。" }
+  ],
+  "build-slack": [
+    { type:"truefalse", q:"余闲是浪费，应该把日程和预算排得满满当当。", ans:1, exp:"错误。余闲是缓冲：没有余闲的人，任何意外都会连环崩塌。日程只排 80%、预算留缓冲——余闲需要刻意维护。" }
+  ],
+  "bandwidth-design": [
+    { type:"choice", q:"「带宽减负设计」的核心理念是？", opts:["用户都是理性的","默认用户很忙很累，把复杂留给自己","增加更多选项","教育用户"], ans:1, exp:"好的设计主动承担认知负荷：预填表格、默认最优选项、附摘要。每减少一分用户的带宽消耗，就多一分公平与效率。" }
+  ],
+  aid: [
+    { type:"choice", q:"为什么一次性救助难以打破稀缺陷阱？", opts:["钱太少","稀缺结构会把人拉回原处，需重建余闲、减轻带宽负担","穷人不会用钱","救助有害"], ans:1, exp:"一次性救助若被循环的「利息」吞掉，很快回到原点。结构性援助——债务重组、简化流程、储蓄激励——才能改变循环本身。" }
+  ],
+
+  // ── 应用 ──
+  antipoverty: [
+    { type:"choice", q:"稀缺理论下，扶贫政策的重点是什么？", opts:["直接发钱","减少带宽负担、打破借用循环、建立余闲","道德教育","限制消费"], ans:1, exp:"扶贫先减负：简化福利申请、债务重组、储蓄激励。评价政策的标尺：它减轻了穷人的带宽负担吗？" }
+  ],
+  education: [
+    { type:"choice", q:"贫困家庭学生成绩落后的部分原因是什么？", opts:["天生智商低","带宽被生计问题占用","不够努力","学校不好"], ans:1, exp:"贫困学生的认知资源被金钱稀缺持续占用，学习表现并非真实能力。解决之道：简化流程、减负带宽，而非责备学生。" }
+  ],
+  health: [
+    { type:"choice", q:"服药提醒短信的效果说明了什么？", opts:["手机成瘾","简单提醒把隧道外的事拉回视野，显著提高依从性","患者记性差","短信没有效果"], ans:1, exp:"「按时吃药」在稀缺者的隧道之外——提醒把它拉回视野。健康管理设计应默认「用户很忙很累」。" }
+  ],
+  org: [
+    { type:"choice", q:"组织管理中「无会议日」的意义是什么？", opts:["节省成本","保护员工的余闲与带宽，为深度工作留白","鼓励偷懒","减少沟通"], ans:1, exp:"员工带宽被会议、邮件、报表占满后，「隧道外」的战略思考无人顾及。忙碌的团队不等于高效的团队。" }
+  ],
+  "self-help": [
+    { type:"choice", q:"个人应用稀缺理论的第一步是什么？", opts:["赚更多钱","识别自己的稀缺类型，建立余闲","买时间管理课程","更加努力"], ans:1, exp:"稀缺不可避免，稀缺陷阱可以避免。识别稀缺类型→建立余闲→外置提醒→简化决策，设计一个对稀缺更友好的生活系统。" }
+  ]
+
+  // 注：题目类型 type 可选 "choice"(单选)、"truefalse"(判断)、"scenario"(场景)
+  // ans: 对于 choice/scenario 是正确选项索引（0-based），对于 truefalse 是 0=正确 1=错误
+
+};
+
+// ══════════════════════════════════════════════════════════════
+// ║  连线关系                                                   ║
+// ══════════════════════════════════════════════════════════════
+
+const links = [
+  // ── 核心结构 ──
+  { source: "scarcity", target: "mindset" },
+  { source: "scarcity", target: "bandwidth" },
+  { source: "scarcity", target: "tunneling" },
+  { source: "scarcity", target: "focus-dividend" },
+  { source: "scarcity", target: "tradeoff" },
+  { source: "scarcity", target: "slack" },
+  { source: "scarcity", target: "trap" },
+
+  // ── 心理机制 ──
+  { source: "mindset", target: "tunneling" },
+  { source: "mindset", target: "bandwidth" },
+  { source: "bandwidth", target: "fluid-intel" },
+  { source: "bandwidth", target: "exec-control" },
+  { source: "bandwidth", target: "cognitive-load" },
+  { source: "cognitive-load", target: "decision-fatigue" },
+  { source: "exec-control", target: "self-control" },
+  { source: "exec-control", target: "decision-fatigue" },
+  { source: "tunneling", target: "goal-inhibition" },
+  { source: "goal-inhibition", target: "focus-dividend" },
+  { source: "tradeoff", target: "cognitive-load" },
+  { source: "focus-dividend", target: "tunneling" },
+
+  // ── 稀缺类型 ──
+  { source: "poverty", target: "scarcity" },
+  { source: "busy", target: "scarcity" },
+  { source: "lonely", target: "scarcity" },
+  { source: "dieting", target: "scarcity" },
+  { source: "poverty", target: "tradeoff" },
+  { source: "busy", target: "tradeoff" },
+  { source: "poverty", target: "juggling" },
+  { source: "busy", target: "juggling" },
+  { source: "lonely", target: "self-control" },
+  { source: "lonely", target: "goal-inhibition" },
+  { source: "dieting", target: "self-control" },
+  { source: "dieting", target: "goal-inhibition" },
+
+  // ── 实验证据 ──
+  { source: "sugarcane", target: "bandwidth" },
+  { source: "sugarcane", target: "poverty" },
+  { source: "carrepair", target: "fluid-intel" },
+  { source: "carrepair", target: "poverty" },
+  { source: "flight173", target: "tunneling" },
+  { source: "supermarket", target: "tradeoff" },
+  { source: "supermarket", target: "poverty" },
+  { source: "whitebear", target: "goal-inhibition" },
+  { source: "taxi", target: "packing" },
+  { source: "taxi", target: "poverty" },
+  { source: "time-experiment", target: "busy" },
+  { source: "time-experiment", target: "tunneling" },
+
+  // ── 稀缺陷阱 ──
+  { source: "tunneling", target: "borrowing" },
+  { source: "borrowing", target: "trap" },
+  { source: "trap", target: "borrowing" },
+  { source: "present-bias", target: "borrowing" },
+  { source: "busy", target: "borrowing" },
+  { source: "juggling", target: "borrowing" },
+  { source: "juggling", target: "tradeoff" },
+  { source: "packing", target: "slack" },
+  { source: "slack", target: "trap" },
+
+  // ── 解决方案 ──
+  { source: "reminders", target: "tunneling" },
+  { source: "reminders", target: "health" },
+  { source: "onetime", target: "simplify" },
+  { source: "simplify", target: "education" },
+  { source: "build-slack", target: "slack" },
+  { source: "bandwidth-design", target: "simplify" },
+  { source: "aid", target: "borrowing" },
+  { source: "aid", target: "antipoverty" },
+
+  // ── 应用 ──
+  { source: "antipoverty", target: "poverty" },
+  { source: "education", target: "poverty" },
+  { source: "health", target: "busy" },
+  { source: "org", target: "busy" },
+  { source: "org", target: "slack" },
+  { source: "self-help", target: "bandwidth" },
+  { source: "self-help", target: "slack" },
+  { source: "mindset", target: "self-help" },
+
+];
+
+// ══════════════════════════════════════════════════════════════
+// ║  图谱渲染 (D3.js)                                           ║
+// ══════════════════════════════════════════════════════════════
+
+const graphArea = document.getElementById("graph-area");
+const graphWidth = () => graphArea.clientWidth;
+const graphHeight = () => graphArea.clientHeight;
+
+const svg = d3.select("#graph-area").append("svg")
+  .attr("width", graphWidth())
+  .attr("height", graphHeight());
+
+const defs = svg.append("defs");
+
+// 箭头 marker
+defs.append("marker")
+  .attr("id", "arrow").attr("viewBox", "0 -5 10 10")
+  .attr("refX", 22).attr("refY", 0)
+  .attr("markerWidth", 5).attr("markerHeight", 5)
+  .attr("orient", "auto")
+  .append("path").attr("d", "M0,-5L10,0L0,5").attr("fill", "#888");
+
+// 发光滤镜
+const glowFilter = defs.append("filter").attr("id", "node-glow").attr("x", "-50%").attr("y", "-50%").attr("width", "200%").attr("height", "200%");
+glowFilter.append("feGaussianBlur").attr("stdDeviation", "4").attr("result", "blur");
+glowFilter.append("feComposite").attr("in", "SourceGraphic").attr("in2", "blur").attr("operator", "over");
+
+// 粒子点 marker（用于高亮连线上的流动粒子）
+defs.append("circle").attr("id", "particle-dot").attr("r", 2.5).attr("fill", "#fff").attr("opacity", 0.85);
+
+const g = svg.append("g");
+
+// 粒子容器（用于高亮连线动画）
+const particleGroup = g.append("g").attr("class", "particles");
+
+const zoom = d3.zoom().scaleExtent([0.25, 3.5])
+  .on("zoom", (e) => g.attr("transform", e.transform));
+svg.call(zoom);
+
+let initialTransform;
+function resetTransform(anim = true) {
+  const t = d3.zoomIdentity.translate(graphWidth()/2, graphHeight()/2).scale(0.55);
+  initialTransform = t;
+  if (anim) svg.transition().duration(600).call(zoom.transform, t);
+  else svg.call(zoom.transform, t);
+}
+resetTransform(false);
+
+const simulation = d3.forceSimulation(nodes)
+  .force("link", d3.forceLink(links).id(d => d.id).distance(115))
+  .force("charge", d3.forceManyBody().strength(-350))
+  .force("center", d3.forceCenter(0, 0))
+  .force("collision", d3.forceCollide().radius(38))
+  .force("x", d3.forceX(0).strength(0.02))
+  .force("y", d3.forceY(0).strength(0.02));
+
+const link = g.append("g").selectAll("line").data(links).join("line")
+  .attr("class", "link")
+  .attr("stroke-width", d => {
+    if (d.source === "scarcity" || d.target === "scarcity") return 2;
+    if (["mindset","bandwidth","tunneling"].includes(d.source) || ["mindset","bandwidth","tunneling"].includes(d.target)) return 1.7;
+    return 1.1;
+  })
+  .attr("stroke", d => {
+    const majors = ["scarcity","mindset","bandwidth","tunneling"];
+    if (majors.includes(d.source) || majors.includes(d.target)) return "#FF8C6933";
+    return "#555";
+  })
+.attr("marker-end", "url(#arrow)");
+
+const node = g.append("g").selectAll("g").data(nodes).join("g")
+  .attr("class", "node")
+  .call(d3.drag()
+    .on("start", (e, d) => { if (!e.active) simulation.alphaTarget(0.3).restart(); d.fx = d.x; d.fy = d.y; })
+    .on("drag", (e, d) => { d.fx = e.x; d.fy = e.y; })
+    .on("end", (e, d) => { if (!e.active) simulation.alphaTarget(0); d.fx = null; d.fy = null; })
+  )
+  .on("click", (event, d) => { event.stopPropagation(); selectNode(d); })
+
+node.append("circle")
+  .attr("r", d => isMajor(d.id) ? 16 : 9)
+  .attr("fill", d => categories[d.cat].color)
+  .attr("stroke", d => categories[d.cat].color + "44")
+  .attr("stroke-width", d => isMajor(d.id) ? 4 : 2)
+  .attr("class", "node-circle")
+  .style("cursor", "pointer");
+
+node.filter(d => ["scarcity","mindset","bandwidth"].includes(d.id))
+  .append("circle")
+  .attr("r", 24).attr("fill", "none")
+  .attr("stroke", d => categories[d.cat].color + "22")
+  .attr("stroke-width", 2);
+
+const label = g.append("g").selectAll("text").data(nodes).join("text")
+  .attr("class", "node-label")
+  .text(d => d.name)
+  .attr("dy", d => isMajor(d.id) ? 28 : 18)
+  .style("font-size", d => isMajor(d.id) ? "13px" : "10px")
+  .style("font-weight", d => isMajor(d.id) ? "600" : "400");
+
+// tick 处理器：位置更新 + 加载检测统一在此
+// ╔══════════════════════════════════════════════════════════════╗
+// ║  详情面板渲染                                               ║
+// ╚══════════════════════════════════════════════════════════════╝
+
+const panelEl = document.getElementById("detail-panel");
+const panelInner = document.getElementById("panel-inner");
+let selectedNode = null;
+
+function selectNode(d) {
+  selectedNode = d;
+  // 图谱高亮
+  highlightGraph(d);
+  // 渲染面板
+  renderDetailPanel(d);
+  // 打开面板
+  panelEl.classList.add("open");
+  document.getElementById("graph-area").classList.add("collapsed");
+  // 重新适应 SVG 尺寸
+  setTimeout(() => {
+    svg.attr("width", graphWidth()).attr("height", graphHeight());
+    // 把选中节点移到中间
+    if (d.x !== undefined) {
+      const t = d3.zoomIdentity.translate(graphWidth()/2, graphHeight()/2).scale(0.7).translate(-d.x, -d.y);
+      svg.transition().duration(500).call(zoom.transform, t);
+    }
+  }, 100);
+}
+
+function deselectNode() {
+  selectedNode = null;
+  clearGraphHighlight();
+  panelEl.classList.remove("open");
+  document.getElementById("graph-area").classList.remove("collapsed");
+  setTimeout(() => {
+    svg.attr("width", graphWidth()).attr("height", graphHeight());
+  }, 100);
+}
+
+function highlightGraph(d) {
+  const connectedIds = new Set([d.id]);
+  links.forEach(l => {
+    const sid = linkSourceId(l), tid = linkTargetId(l);
+    if (sid === d.id) connectedIds.add(tid);
+    if (tid === d.id) connectedIds.add(sid);
+  });
+
+  node.select(".node-circle")
+    .style("opacity", n => connectedIds.has(n.id) ? 1 : 0.12)
+    .attr("r", n => {
+      if (n.id === d.id) return isMajor(n.id) ? 22 : 14;
+      if (connectedIds.has(n.id)) return isMajor(n.id) ? 17 : 10;
+      return isMajor(n.id) ? 13 : 6;
+    })
+    .attr("stroke-width", n => n.id === d.id ? 5 : 1)
+    .attr("filter", n => n.id === d.id ? "url(#node-glow)" : null);
+
+  // 触发粒子动画
+  animateHighlightParticles(d);
+
+  link
+    .style("stroke-opacity", l => {
+      const sid = linkSourceId(l), tid = linkTargetId(l);
+      return (sid === d.id || tid === d.id) ? 0.8 : 0.03;
+    })
+    .attr("stroke", l => {
+      const sid = linkSourceId(l), tid = linkTargetId(l);
+      if (sid === d.id || tid === d.id) {
+        const other = sid === d.id ? tid : sid;
+        const n = nodes.find(x => x.id === other);
+        return n ? categories[n.cat].color : "#888";
+      }
+      return "#333";
+    })
+    .attr("stroke-width", l => {
+      const sid = linkSourceId(l), tid = linkTargetId(l);
+      return (sid === d.id || tid === d.id) ? 2.5 : 0.5;
+    });
+
+  label
+    .style("fill", n => {
+      if (n.id === d.id) return "#fff";
+      if (connectedIds.has(n.id)) return categories[n.cat].color;
+      return "#333";
+    })
+    .style("font-size", n => {
+      if (n.id === d.id) return isMajor(n.id) ? "15px" : "12px";
+      return "10px";
+    })
+    .style("font-weight", n => n.id === d.id ? "700" : (connectedIds.has(n.id) ? "600" : "400"));
+}
+
+// 辅助函数：从 link 数据中安全提取 source/target id（兼容字符串和对象两种形态）
+function linkSourceId(d) { return typeof d.source === "object" ? d.source.id : d.source; }
+function linkTargetId(d) { return typeof d.target === "object" ? d.target.id : d.target; }
+
+function getLinkStyle(d) {
+  const sid = linkSourceId(d), tid = linkTargetId(d);
+  const majors = ["scarcity","mindset","bandwidth","tunneling"];
+  const isMajorLink = majors.includes(sid) || majors.includes(tid);
+  return { opacity: 0.22, stroke: isMajorLink ? "#FF8C6933" : "#555", width: isMajorLink ? 1.7 : 1.1 };
+}
+
+function clearGraphHighlight() {
+  // 清理粒子
+  if (particleTimer) clearInterval(particleTimer);
+  particleGroup.selectAll("*").transition().duration(200).attr("opacity", 0).remove();
+
+  link
+    .style("stroke-opacity", d => getLinkStyle(d).opacity)
+    .attr("stroke", d => getLinkStyle(d).stroke)
+    .attr("stroke-width", d => getLinkStyle(d).width);
+  node.select(".node-circle")
+    .style("opacity", 1)
+    .attr("r", n => isMajor(n.id) ? 16 : 9)
+    .attr("stroke-width", n => isMajor(n.id) ? 4 : 2)
+    .attr("filter", null);
+  label.style("fill", "#ccc")
+    .style("font-size", n => isMajor(n.id) ? "13px" : "10px")
+    .style("font-weight", n => isMajor(n.id) ? "600" : "400");
+}
+
+// 渲染右侧详情面板
+function renderDetailPanel(d) {
+  const cat = categories[d.cat];
+  const relatedIds = new Set();
+  links.forEach(l => {
+    const sid = typeof l.source === "object" ? l.source.id : l.source;
+    const tid = typeof l.target === "object" ? l.target.id : l.target;
+    if (sid === d.id) relatedIds.add(tid);
+    if (tid === d.id) relatedIds.add(sid);
+  });
+  const relatedNodes = Array.from(relatedIds).map(id => nodes.find(n => n.id === id)).filter(Boolean);
+
+  let html = "";
+
+  // Header
+  html += `<div class="panel-header">
+    <div class="panel-icon" style="background:${cat.color}22;color:${cat.color}">${cat.icon}</div>
+    <div class="panel-title-block">
+      <h2>${d.name}</h2>
+      <div class="en">${d.en}</div>
+    </div>
+  </div>`;
+
+  html += `<span class="panel-cat-tag" style="background:${cat.color}18;color:${cat.color};border:1px solid ${cat.color}33">${d.cat}</span>`;
+
+  // 概念概述
+  if (d.desc) {
+    html += `<div class="panel-section">
+      <h3><span class="icon">📋</span> 概念概述</h3>
+      <div class="desc-text">${d.desc}</div>
+    </div>`;
+  }
+
+  // 经典实验
+  if (d.experiments && d.experiments.length > 0) {
+    html += `<div class="panel-section">
+      <h3><span class="icon">🔬</span> 经典实验</h3>`;
+    d.experiments.forEach(e => {
+      html += `<div class="exp-card">
+        <div class="exp-title">${e.title}</div>
+        <div class="exp-body">${e.body}</div>
+      </div>`;
+    });
+    html += `</div>`;
+  }
+
+  // 生活实例
+  if (d.examples && d.examples.length > 0) {
+    html += `<div class="panel-section">
+      <h3><span class="icon">🌍</span> 生活实例</h3>
+      <ul class="example-list">`;
+    d.examples.forEach(ex => {
+      html += `<li><span class="dot">▸</span> ${ex}</li>`;
+    });
+    html += `</ul></div>`;
+  }
+
+  // 实践启示
+  if (d.implications) {
+    html += `<div class="panel-section">
+      <h3><span class="icon">💡</span> 实践启示</h3>
+      <div class="practice-tip">
+        <div class="tip-label">如何应用</div>
+        <div class="tip-text">${d.implications}</div>
+      </div>
+    </div>`;
+  }
+
+  // 关联概念
+  if (relatedNodes.length > 0) {
+    html += `<div class="panel-section">
+      <h3><span class="icon">🔗</span> 关联概念</h3>
+      <div class="related-tags">`;
+    relatedNodes.forEach(rn => {
+      const rc = categories[rn.cat];
+      html += `<span class="related-tag" style="border-color:${rc.color}33"
+        data-nid="${rn.id}"
+        title="${rn.en}">${rn.name}</span>`;
+    });
+    html += `</div></div>`;
+  }
+
+  // ── 练习题 ──
+  const quizList = nodeQuizMap[d.id];
+  if (quizList && quizList.length > 0) {
+    html += `<div class="panel-section quiz-block"><h3><span class="icon">📝</span> 练习题 (${quizList.length}题)</h3>`;
+    html += `<div class="quiz-score-bar"><span class="qs-label">正确率</span><div class="qs-fill-wrap"><div class="qs-fill" id="qzfill-${d.id}" style="width:0%;background:#555"></div></div><span class="qs-num" id="qznum-${d.id}">0/${quizList.length}</span></div>`;
+    quizList.forEach((qz, qi) => {
+      html += `<div class="quiz-question" id="qz-${d.id}-${qi}">
+        <div class="quiz-q-header">
+          <span class="quiz-q-type">${qz.type==="truefalse"?"判断题":qz.type==="scenario"?"场景题":"单选题"}</span>
+        </div>
+        <div class="quiz-q-text">${qi+1}. ${qz.q}</div>`;
+      if (qz.type === "truefalse") {
+        html += `<div class="quiz-tf-row">
+          <div class="quiz-tf-btn" data-qid="${d.id}" data-qi="${qi}" data-val="0" onclick="quizSelect(this,'${d.id}',${qi},0)">✅ 正确</div>
+          <div class="quiz-tf-btn" data-qid="${d.id}" data-qi="${qi}" data-val="1" onclick="quizSelect(this,'${d.id}',${qi},1)">❌ 错误</div>
+        </div>`;
+      } else {
+        html += `<div class="quiz-options">`;
+        qz.opts.forEach((opt, oi) => {
+          html += `<div class="quiz-opt" data-qid="${d.id}" data-qi="${qi}" data-val="${oi}" onclick="quizSelect(this,'${d.id}',${qi},${oi})"><span class="qz-letter">${"ABCD"[oi]}</span>${opt}</div>`;
+        });
+        html += `</div>`;
+      }
+      html += `<div class="quiz-feedback" id="qzfb-${d.id}-${qi}"><div class="qz-fb-label"></div><div class="qz-fb-text"></div></div>
+        <button class="quiz-submit" id="qzbtn-${d.id}-${qi}" disabled onclick="quizSubmit('${d.id}',${qi})">提交答案</button>
+      </div>`;
+    });
+    html += `</div>`;
+  }
+
+  panelInner.innerHTML = html;
+
+  // 绑定关联标签的点击（使用 data-nid 属性，避免解析 onclick 字符串）
+  panelInner.querySelectorAll(".related-tag").forEach(el => {
+    el.addEventListener("click", function() {
+      const nid = this.getAttribute("data-nid");
+      if (nid) navigateToNode(nid);
+    });
+  });
+
+  // 恢复已做过的题目的状态
+  restoreQuizState(d.id);
+}
+
+function navigateToNode(nid) {
+  const d = nodes.find(n => n.id === nid);
+  if (d) selectNode(d);
+}
+
+// ╔══════════════════════════════════════════════════════════════╗
+// ║  练习题交互                                                  ║
+// ╚══════════════════════════════════════════════════════════════╝
+
+// 全局答题记录: { "nodeId-qi": { selected: val, correct: bool } }
+const quizState = {};
+
+function quizSelect(el, nodeId, qi, val) {
+  // 使用 closest 精确定位当前题目容器，避免跨题目污染
+  const container = el.closest('.quiz-tf-row, .quiz-options');
+  if (container) {
+    container.querySelectorAll(".quiz-opt, .quiz-tf-btn").forEach(c => c.classList.remove("selected"));
+  }
+  // 选中当前
+  el.classList.add("selected");
+  // 启用提交按钮
+  const btn = document.getElementById(`qzbtn-${nodeId}-${qi}`);
+  if (btn) { btn.disabled = false; btn.textContent = "提交答案"; }
+}
+
+function quizSubmit(nodeId, qi) {
+  const key = `${nodeId}-${qi}`;
+  if (quizState[key] && quizState[key].submitted) return; // 已提交过
+
+  const qz = (nodeQuizMap[nodeId] || [])[qi];
+  if (!qz) return;
+
+  // 找选中的选项
+  let selectedVal = null;
+  const container = document.getElementById(`qz-${nodeId}-${qi}`);
+  if (!container) return;
+  const selected = container.querySelector(".quiz-opt.selected, .quiz-tf-btn.selected");
+  if (!selected) return;
+  selectedVal = parseInt(selected.getAttribute("data-val"));
+
+  const isCorrect = selectedVal === qz.ans;
+  quizState[key] = { selected: selectedVal, correct: isCorrect, submitted: true };
+
+  // 视觉反馈
+  if (qz.type === "truefalse") {
+    container.querySelectorAll(".quiz-tf-btn").forEach(b => {
+      b.classList.add("locked");
+      const v = parseInt(b.getAttribute("data-val"));
+      if (v === qz.ans) b.classList.add("correct");
+      if (v === selectedVal && !isCorrect) b.classList.add("wrong");
+    });
+  } else {
+    container.querySelectorAll(".quiz-opt").forEach(o => {
+      o.classList.add("locked");
+      const v = parseInt(o.getAttribute("data-val"));
+      if (v === qz.ans) o.classList.add("correct");
+      if (v === selectedVal && !isCorrect) o.classList.add("wrong");
+    });
+  }
+
+  // 显示反馈
+  const fb = document.getElementById(`qzfb-${nodeId}-${qi}`);
+  if (fb) {
+    fb.classList.add("show", isCorrect ? "correct" : "wrong");
+    fb.querySelector(".qz-fb-label").textContent = isCorrect ? "✅ 正确！" : "❌ 错误";
+    fb.querySelector(".qz-fb-text").textContent = qz.exp;
+  }
+
+  // 禁用提交按钮
+  const btn = document.getElementById(`qzbtn-${nodeId}-${qi}`);
+  if (btn) {
+    btn.disabled = true;
+    btn.textContent = isCorrect ? "✓ 已答对" : "✗ 已答错";
+    btn.classList.add("done");
+  }
+
+  updateQuizScore(nodeId);
+  updateGlobalScore();
+  updateCategoryMastery();
+
+  // 检查当前节点是否全部答对 → 庆祝
+  const allQz = nodeQuizMap[nodeId] || [];
+  const allCorrect = allQz.every((_, qi) => {
+    const k = `${nodeId}-${qi}`;
+    return quizState[k] && quizState[k].correct;
+  });
+  if (allCorrect && allQz.length > 0) {
+    const panelInner = document.getElementById("panel-inner");
+    if (panelInner) {
+      panelInner.classList.add("panel-celebrate");
+      setTimeout(() => panelInner.classList.remove("panel-celebrate"), 1800);
+    }
+  }
+}
+
+// ── 全局得分追踪 ──
+function updateGlobalScore() {
+  let totalCorrect = 0, totalAttempted = 0;
+  Object.keys(nodeQuizMap).forEach(nodeId => {
+    (nodeQuizMap[nodeId] || []).forEach((_, qi) => {
+      const k = `${nodeId}-${qi}`;
+      if (quizState[k] && quizState[k].submitted) {
+        totalAttempted++;
+        if (quizState[k].correct) totalCorrect++;
+      }
+    });
+  });
+
+  const gs = document.getElementById("global-score");
+  if (totalAttempted === 0) {
+    gs.classList.remove("visible");
+    return;
+  }
+  gs.classList.add("visible");
+
+  const pct = Math.round(totalCorrect / totalAttempted * 100);
+  document.getElementById("gs-correct").textContent = totalCorrect;
+  document.getElementById("gs-total").textContent = totalAttempted;
+  document.getElementById("gs-pct").textContent = pct + "%";
+
+  // 更新环形进度条
+  const circle = document.getElementById("gs-progress");
+  const circumference = 2 * Math.PI * 15.5; // r=15.5
+  circle.setAttribute("stroke-dasharray", `${circumference * pct / 100} ${circumference}`);
+  circle.setAttribute("stroke", pct >= 80 ? "#4ecdc4" : pct >= 50 ? "#FFEAA7" : "#ff6b6b");
+}
+
+// ── 分类掌握度：在图例中显示每个分类的正确率 ──
+function updateCategoryMastery() {
+  const catStats = {};
+  // 初始化
+  Object.keys(categories).forEach(c => { catStats[c] = { correct: 0, total: 0 }; });
+
+  Object.keys(nodeQuizMap).forEach(nodeId => {
+    const node = nodes.find(n => n.id === nodeId);
+    if (!node) return;
+    const cat = node.cat;
+    (nodeQuizMap[nodeId] || []).forEach((_, qi) => {
+      const k = `${nodeId}-${qi}`;
+      if (quizState[k] && quizState[k].submitted) {
+        catStats[cat].total++;
+        if (quizState[k].correct) catStats[cat].correct++;
+      }
+    });
+  });
+
+  document.querySelectorAll("#legend .legend-item").forEach(item => {
+    const cat = item.getAttribute("data-cat");
+    const countEl = item.querySelector(".legend-count");
+    const stats = catStats[cat] || { correct: 0, total: 0 };
+    if (stats.total > 0) {
+      const pct = Math.round(stats.correct / stats.total * 100);
+      const color = pct >= 80 ? "#4ecdc4" : pct >= 40 ? "#FFEAA7" : "#888";
+      countEl.innerHTML = ` · <span style="color:${color};font-weight:600">${stats.correct}/${stats.total}</span>`;
+    }
+  });
+}
+
+function updateQuizScore(nodeId) {
+  const qzList = nodeQuizMap[nodeId] || [];
+  let correct = 0;
+  qzList.forEach((qz, qi) => {
+    const key = `${nodeId}-${qi}`;
+    if (quizState[key] && quizState[key].correct) correct++;
+  });
+  const total = qzList.length;
+  const pct = total > 0 ? Math.round(correct/total*100) : 0;
+
+  const fill = document.getElementById(`qzfill-${nodeId}`);
+  const num = document.getElementById(`qznum-${nodeId}`);
+  if (fill) {
+    fill.style.width = pct + "%";
+    fill.style.background = pct >= 100 ? "#4ecdc4" : pct >= 50 ? "#FFEAA7" : "#ff6b6b";
+  }
+  if (num) num.textContent = `${correct}/${total}`;
+}
+
+function restoreQuizState(nodeId) {
+  const qzList = nodeQuizMap[nodeId] || [];
+  qzList.forEach((qz, qi) => {
+    const key = `${nodeId}-${qi}`;
+    const st = quizState[key];
+    if (!st || !st.submitted) return;
+
+    const container = document.getElementById(`qz-${nodeId}-${qi}`);
+    if (!container) return;
+
+    // 恢复选择状态
+    if (qz.type === "truefalse") {
+      container.querySelectorAll(".quiz-tf-btn").forEach(b => {
+        b.classList.add("locked");
+        const v = parseInt(b.getAttribute("data-val"));
+        if (v === qz.ans) b.classList.add("correct");
+        if (v === st.selected && !st.correct) b.classList.add("wrong");
+      });
+    } else {
+      container.querySelectorAll(".quiz-opt").forEach(o => {
+        o.classList.add("locked");
+        const v = parseInt(o.getAttribute("data-val"));
+        if (v === qz.ans) o.classList.add("correct");
+        if (v === st.selected && !st.correct) o.classList.add("wrong");
+      });
+    }
+
+    // 恢复反馈
+    const fb = document.getElementById(`qzfb-${nodeId}-${qi}`);
+    if (fb) {
+      fb.classList.add("show", st.correct ? "correct" : "wrong");
+      fb.querySelector(".qz-fb-label").textContent = st.correct ? "✅ 正确！" : "❌ 错误";
+      fb.querySelector(".qz-fb-text").textContent = qz.exp;
+    }
+
+    // 恢复按钮
+    const btn = document.getElementById(`qzbtn-${nodeId}-${qi}`);
+    if (btn) {
+      btn.disabled = true;
+      btn.textContent = st.correct ? "✓ 已答对" : "✗ 已答错";
+      btn.classList.add("done");
+    }
+  });
+  updateQuizScore(nodeId);
+}
+
+// ╔══════════════════════════════════════════════════════════════╗
+// ║  交互事件                                                   ║
+// ╚══════════════════════════════════════════════════════════════╝
+
+// 关闭面板
+document.getElementById("panel-close").addEventListener("click", deselectNode);
+
+// 键盘
+window.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    if (selectedNode) deselectNode();
+    document.getElementById("search-input").value = "";
+    document.getElementById("search-input").blur();
+  }
+  if ((e.key === "0" || e.key === "r") && !e.ctrlKey && !e.metaKey) {
+    if (selectedNode) deselectNode();
+    resetTransform(true);
+  }
+});
+
+// ╔══════════════════════════════════════════════════════════════╗
+// ║  搜索（下拉建议 + 多结果循环）                              ║
+// ╚══════════════════════════════════════════════════════════════╝
+
+let searchMatches = [], searchIndex = 0;
+const searchInput = document.getElementById("search-input");
+const searchDropdown = document.getElementById("search-dropdown");
+
+function renderSearchDropdown(matches, focusIdx) {
+  if (matches.length === 0) {
+    searchDropdown.classList.remove("open");
+    searchDropdown.innerHTML = "";
+    return;
+  }
+  let html = "";
+  matches.forEach((n, i) => {
+    const c = categories[n.cat];
+    html += `<div class="search-drop-item${i === focusIdx ? ' focus' : ''}" data-nid="${n.id}">
+      <span class="sd-dot" style="background:${c.color}"></span>${n.name}
+      <span class="sd-cat">${n.cat}</span>
+    </div>`;
+  });
+  searchDropdown.innerHTML = html;
+  searchDropdown.classList.add("open");
+
+  // 绑定点击
+  searchDropdown.querySelectorAll(".search-drop-item").forEach(el => {
+    el.addEventListener("click", () => {
+      const nid = el.getAttribute("data-nid");
+      const n = nodes.find(x => x.id === nid);
+      if (n) { selectNode(n); closeSearchDropdown(); }
+    });
+  });
+}
+
+function closeSearchDropdown() {
+  searchDropdown.classList.remove("open");
+  searchDropdown.innerHTML = "";
+}
+
+function doSearch(q) {
+  searchMatches = nodes.filter(n =>
+    n.name.includes(q) || n.en.toLowerCase().includes(q) ||
+    n.desc.includes(q) || n.cat.includes(q)
+  );
+  searchIndex = 0;
+  if (searchMatches.length > 0) {
+    selectNode(searchMatches[0]);
+    renderSearchDropdown(searchMatches, 0);
+  } else if (q.length > 0) {
+    closeSearchDropdown();
+    searchInput.style.borderColor = "rgba(255,107,107,0.5)";
+    setTimeout(() => { searchInput.style.borderColor = ""; }, 800);
+  } else {
+    closeSearchDropdown();
+  }
+}
+
+searchInput.addEventListener("input", (e) => {
+  const q = e.target.value.trim().toLowerCase();
+  if (!q) { searchMatches = []; searchIndex = 0; closeSearchDropdown(); return; }
+  doSearch(q);
+});
+
+searchInput.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && searchMatches.length > 1) {
+    e.preventDefault();
+    searchIndex = (searchIndex + 1) % searchMatches.length;
+    selectNode(searchMatches[searchIndex]);
+    renderSearchDropdown(searchMatches, searchIndex);
+  }
+  if (e.key === "ArrowDown" && searchMatches.length > 1) {
+    e.preventDefault();
+    searchIndex = (searchIndex + 1) % searchMatches.length;
+    selectNode(searchMatches[searchIndex]);
+    renderSearchDropdown(searchMatches, searchIndex);
+  }
+  if (e.key === "ArrowUp" && searchMatches.length > 1) {
+    e.preventDefault();
+    searchIndex = (searchIndex - 1 + searchMatches.length) % searchMatches.length;
+    selectNode(searchMatches[searchIndex]);
+    renderSearchDropdown(searchMatches, searchIndex);
+  }
+  if (e.key === "Escape") {
+    closeSearchDropdown();
+    searchInput.blur();
+  }
+});
+
+// 点击搜索框外部关闭下拉
+document.addEventListener("click", (e) => {
+  if (!e.target.closest("#search-box")) closeSearchDropdown();
+});
+
+// ╔══════════════════════════════════════════════════════════════╗
+// ║  图例点击：高亮同类所有节点                                ║
+// ╚══════════════════════════════════════════════════════════════╝
+
+let legendActiveCat = null;
+
+// 初始化图例计数
+document.querySelectorAll("#legend .legend-item").forEach(item => {
+  const cat = item.getAttribute("data-cat");
+  const count = nodes.filter(n => n.cat === cat).length;
+  item.querySelector(".legend-count").textContent = count;
+});
+
+document.querySelectorAll("#legend .legend-item").forEach(item => {
+  item.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const cat = item.getAttribute("data-cat");
+
+    // 切换：再次点击同一类别取消高亮
+    if (legendActiveCat === cat) {
+      legendActiveCat = null;
+      document.querySelectorAll("#legend .legend-item").forEach(el => el.classList.remove("active"));
+      clearGraphHighlight();
+      if (selectedNode) {
+        // 恢复当前选中节点的高亮
+        highlightGraph(selectedNode);
+      }
+      return;
+    }
+
+    legendActiveCat = cat;
+    document.querySelectorAll("#legend .legend-item").forEach(el => {
+      el.classList.toggle("active", el.getAttribute("data-cat") === cat);
+    });
+
+    // 高亮该类别的所有节点
+    const catNodeIds = new Set(nodes.filter(n => n.cat === cat).map(n => n.id));
+
+    node.select(".node-circle")
+      .style("opacity", n => catNodeIds.has(n.id) ? 1 : 0.1)
+      .attr("r", n => catNodeIds.has(n.id) ? (isMajor(n.id) ? 18 : 11) : (isMajor(n.id) ? 10 : 5))
+      .attr("stroke-width", n => catNodeIds.has(n.id) ? 3 : 0.5);
+
+    link
+      .style("stroke-opacity", l => {
+        const sid = linkSourceId(l), tid = linkTargetId(l);
+        return (catNodeIds.has(sid) || catNodeIds.has(tid)) ? 0.5 : 0.02;
+      })
+      .attr("stroke", l => {
+        const sid = linkSourceId(l), tid = linkTargetId(l);
+        if (catNodeIds.has(sid) || catNodeIds.has(tid)) {
+          return categories[cat].color + "88";
+        }
+        return "#222";
+      })
+      .attr("stroke-width", l => {
+        const sid = linkSourceId(l), tid = linkTargetId(l);
+        return (catNodeIds.has(sid) || catNodeIds.has(tid)) ? 1.8 : 0.4;
+      });
+
+    label
+      .style("fill", n => catNodeIds.has(n.id) ? categories[n.cat].color : "#2a2a2a")
+      .style("font-size", n => catNodeIds.has(n.id) ? (isMajor(n.id) ? "13px" : "11px") : "9px")
+      .style("font-weight", n => catNodeIds.has(n.id) ? "600" : "400");
+
+    // 关闭面板
+    if (selectedNode) {
+      selectedNode = null;
+      panelEl.classList.remove("open");
+      document.getElementById("graph-area").classList.remove("collapsed");
+      setTimeout(() => { svg.attr("width", graphWidth()).attr("height", graphHeight()); }, 100);
+    }
+  });
+});
+
+// 点击图谱空白处取消图例高亮
+svg.on("click", () => {
+  if (legendActiveCat) {
+    legendActiveCat = null;
+    document.querySelectorAll("#legend .legend-item").forEach(el => el.classList.remove("active"));
+    clearGraphHighlight();
+    if (selectedNode) highlightGraph(selectedNode);
+  }
+  if (selectedNode) deselectNode();
+});
+
+// ╔══════════════════════════════════════════════════════════════╗
+// ║  重置按钮                                                   ║
+// ╚══════════════════════════════════════════════════════════════╝
+
+document.getElementById("reset-btn").addEventListener("click", () => {
+  if (selectedNode) deselectNode();
+  if (legendActiveCat) {
+    legendActiveCat = null;
+    document.querySelectorAll("#legend .legend-item").forEach(el => el.classList.remove("active"));
+    clearGraphHighlight();
+  }
+  closeSearchDropdown();
+  searchInput.value = "";
+  searchMatches = [];
+  resetTransform(true);
+});
+
+// ╔══════════════════════════════════════════════════════════════╗
+// ║  加载动画（多重容错机制）                                    ║
+// ╚══════════════════════════════════════════════════════════════╝
+
+const loadingOverlay = document.getElementById("loading-overlay");
+
+// 容错1：点击任意位置跳过加载
+loadingOverlay.addEventListener("click", () => hideLoading());
+
+// 容错2：5 秒安全超时，无论如何都隐藏
+let safetyTimer = setTimeout(() => {
+  console.warn("⚠ 加载超时，强制显示图谱");
+  hideLoading();
+}, 5000);
+
+function hideLoading() {
+  if (safetyTimer) { clearTimeout(safetyTimer); safetyTimer = null; }
+  if (loadChecked) return; // 已经处理过
+  loadChecked = true;
+  // 让所有节点立即可见
+  node.each(function() { this.classList.add("visible"); });
+  loadingOverlay.classList.add("hidden");
+  // 加载完成后自动展示 scarcity
+  setTimeout(() => {
+    const s1 = nodes.find(n => n.id === "scarcity");
+    if (s1 && !selectedNode) selectNode(s1);
+  }, 400);
+}
+
+// tick：统一处理位置更新 + 加载检测
+let loadChecked = false;
+simulation.on("tick", () => {
+  try {
+    // ★ 每次 tick 必须更新节点和连线位置
+    link.attr("x1", d => d.source.x).attr("y1", d => d.source.y)
+        .attr("x2", d => d.target.x).attr("y2", d => d.target.y);
+    node.attr("transform", d => `translate(${d.x},${d.y})`);
+    label.attr("x", d => d.x).attr("y", d => d.y);
+  } catch(e) {
+    console.error("tick 位置更新失败:", e);
+  }
+
+  // 仿真稳定后淡入节点
+  if (!loadChecked && simulation.alpha() < 0.08) {
+    loadChecked = true;
+    if (safetyTimer) { clearTimeout(safetyTimer); safetyTimer = null; }
+    node.each(function(d, i) {
+      setTimeout(() => { this.classList.add("visible"); }, i * 25);
+    });
+    setTimeout(() => {
+      loadingOverlay.classList.add("hidden");
+      setTimeout(() => {
+        const s1 = nodes.find(n => n.id === "scarcity");
+        if (s1 && !selectedNode) selectNode(s1);
+      }, 600);
+    }, nodes.length * 25 + 200);
+  }
+});
+
+// ╔══════════════════════════════════════════════════════════════╗
+// ║  悬停效果 + Tooltip + 粒子动画                              ║
+// ╚══════════════════════════════════════════════════════════════╝
+
+const tooltip = document.getElementById("graph-tooltip");
+const tooltipName = tooltip.querySelector(".tt-name");
+const tooltipEn = tooltip.querySelector(".tt-en");
+let particleTimer = null;
+
+function showTooltip(event, d) {
+  tooltipName.textContent = d.name;
+  tooltipEn.textContent = d.en;
+  tooltip.classList.add("show");
+  const rect = graphArea.getBoundingClientRect();
+  tooltip.style.left = (event.clientX - rect.left) + "px";
+  tooltip.style.top = (event.clientY - rect.top) + "px";
+}
+
+function hideTooltip() {
+  tooltip.classList.remove("show");
+}
+
+function spawnParticles(sourceNode, targetNode, color) {
+  // 沿连线生成流动粒子
+  const count = 3;
+  for (let i = 0; i < count; i++) {
+    setTimeout(() => {
+      const particle = particleGroup.append("use")
+        .attr("href", "#particle-dot")
+        .attr("fill", color || "#fff")
+        .attr("opacity", 0)
+        .attr("x", sourceNode.x).attr("y", sourceNode.y);
+
+      particle.transition().duration(600 + i * 200)
+        .attrTween("transform", () => {
+          return t => {
+            const x = sourceNode.x + (targetNode.x - sourceNode.x) * t;
+            const y = sourceNode.y + (targetNode.y - sourceNode.y) * t;
+            return `translate(${x - sourceNode.x},${y - sourceNode.y})`;
+          };
+        })
+        .attr("opacity", 0.9)
+        .transition().duration(200)
+        .attr("opacity", 0)
+        .remove();
+    }, i * 150);
+  }
+}
+
+function animateHighlightParticles(d) {
+  particleGroup.selectAll("*").remove();
+  if (particleTimer) clearInterval(particleTimer);
+
+  const connectedLinks = links.filter(l => {
+    const sid = linkSourceId(l), tid = linkTargetId(l);
+    return sid === d.id || tid === d.id;
+  });
+
+  // 初始生成一轮粒子
+  connectedLinks.forEach(l => {
+    const sid = linkSourceId(l), tid = linkTargetId(l);
+    const targetId = sid === d.id ? tid : sid;
+    const targetNode = nodes.find(n => n.id === targetId);
+    if (targetNode) {
+      spawnParticles(d, targetNode, categories[d.cat].color);
+    }
+  });
+
+  // 持续生成粒子
+  particleTimer = setInterval(() => {
+    if (!selectedNode || selectedNode.id !== d.id) {
+      clearInterval(particleTimer);
+      particleGroup.selectAll("*").transition().duration(300).attr("opacity", 0).remove();
+      return;
+    }
+    if (connectedLinks.length === 0) return;
+    const l = connectedLinks[Math.floor(Math.random() * connectedLinks.length)];
+    const sid = linkSourceId(l), tid = linkTargetId(l);
+    const targetId = sid === d.id ? tid : sid;
+    const targetNode = nodes.find(n => n.id === targetId);
+    if (targetNode) spawnParticles(d, targetNode, categories[d.cat].color);
+  }, 800);
+}
+
+node.on("mouseenter", function(event, d) {
+  if (selectedNode || legendActiveCat) return;
+  d3.select(this).select(".node-circle").transition().duration(150)
+    .attr("r", n => isMajor(n.id) ? 20 : 12)
+    .attr("filter", "url(#node-glow)");
+  showTooltip(event, d);
+});
+
+node.on("mousemove", function(event, d) {
+  if (selectedNode || legendActiveCat) return;
+  showTooltip(event, d);
+});
+
+node.on("mouseleave", function(event, d) {
+  if (selectedNode || legendActiveCat) return;
+  d3.select(this).select(".node-circle").transition().duration(150)
+    .attr("r", n => isMajor(n.id) ? 16 : 9)
+    .attr("filter", null);
+  hideTooltip();
+});
+
+// 响应式：窗口缩放时更新 SVG 尺寸并重新居中
+let resizeTimer;
+window.addEventListener("resize", () => {
+  svg.attr("width", graphWidth()).attr("height", graphHeight());
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(() => {
+    if (!selectedNode && !legendActiveCat) {
+      const t = d3.zoomIdentity.translate(graphWidth()/2, graphHeight()/2).scale(0.55);
+      svg.transition().duration(300).call(zoom.transform, t);
+    }
+  }, 200);
+});
+</script>
+</body>
+</html>
